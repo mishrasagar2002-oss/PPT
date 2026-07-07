@@ -1,0 +1,2964 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CanvasFlow - HTML Presentation Builder</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#f5f8ff',
+              100: '#ebf1ff',
+              500: '#318ec3',
+              600: '#25719c',
+              700: '#1b5475',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Montserrat:wght@400;600;700&family=Outfit:wght@400;600;800&family=Poppins:wght@400;600;700&family=Playfair+Display:ital,wght=0,600;1,400&family=Roboto:wght@400;700&family=Merriweather:wght@400;700&display=swap" rel="stylesheet">
+  
+  <!-- JSZip and FileSaver for client-side presentation packaging -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+  
+  <!-- React and Babel for component-driven UI architecture -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js" crossorigin></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+
+  <style>
+    /* Custom Scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .dark ::-webkit-scrollbar-track {
+      background: #1e1e24;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 4px;
+    }
+    .dark ::-webkit-scrollbar-thumb {
+      background: #475569;
+    }
+    
+    /* Rotation controller guide style */
+    .rotation-guide {
+      border: 1px dashed #318ec3;
+    }
+    
+    /* Font styles injected on demand */
+    @keyframes pulse-guide {
+      0%, 100% { opacity: 0.2; }
+      50% { opacity: 0.8; }
+    }
+    .snap-line {
+      animation: pulse-guide 1.5s infinite;
+    }
+  </style>
+</head>
+<body class="bg-[#f3f4f6] text-slate-800 font-sans antialiased h-screen overflow-hidden dark:bg-[#0f0f12] dark:text-slate-100">
+
+  <div id="root" class="h-full w-full"></div>
+
+  <!-- React application logic, fully customized in one robust component file -->
+  <script type="text/babel">
+    const { useState, useEffect, useRef, useMemo } = React;
+
+    // Default configuration constants
+    const CANVAS_WIDTH = 1920;
+    const CANVAS_HEIGHT = 1080;
+    const CANVAS_ASPECT = CANVAS_WIDTH / CANVAS_HEIGHT;
+
+    const BUILTIN_PALETTE = [
+      '#f9f9fa', // Lightest/Canvas BG
+      '#f2f1e8', // Parchment
+      '#232323', // Dark
+      '#318ec3', // Ocean Blue
+      '#724b9e', // Royal Violet
+      '#e8d227', // Yellow Highlight
+      '#b83f5c', // Crimson Accent
+      '#77a766'  // Emerald Success
+    ];
+
+    const GOOGLE_FONTS = [
+      'Outfit', 'Poppins', 'Inter', 'Montserrat', 'Roboto', 'Open Sans', 'Lato', 'Merriweather', 'Playfair Display'
+    ];
+
+    const SVG_ICONS = {
+      computer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>',
+      briefcase: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>',
+      star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+      chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
+      lightbulb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .5 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><line x1="9" y1="18" x2="15" y2="18"/><line x1="10" y1="22" x2="14" y2="22"/></svg>',
+      globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+      user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+      shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+      heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>'
+    };
+
+    function App() {
+      // Dark/Light State
+      const [isDark, setIsDark] = useState(false);
+      
+      // Live Presentation Previewer State
+      const [isPreviewMode, setIsPreviewMode] = useState(false);
+      const [previewSlideIdx, setPreviewSlideIdx] = useState(0);
+      const [previewVisibleMap, setPreviewVisibleMap] = useState({}); // tracking startHidden reveals
+      const [previewActiveModal, setPreviewActiveModal] = useState(null); // active modal popup content
+      const [previewNotification, setPreviewNotification] = useState(null); // drag success alerts
+      
+      // Persistent image uploads library state
+      const [uploadedSessionImages, setUploadedSessionImages] = useState([]);
+
+      // Presentation State
+      const [slides, setSlides] = useState([
+        {
+          id: 'slide-1',
+          transition: 'fade',
+          background: { type: 'color', value: '#232323' },
+          notes: 'Welcome notes: Outline our main vision and strategic themes.',
+          elements: [
+            {
+              id: 'el-1',
+              type: 'text',
+              content: 'CREATIVE DESIGN INC.',
+              x: 160, y: 320, w: 1600, h: 80,
+              fontSize: 32,
+              fontFamily: 'Outfit',
+              fontWeight: '700',
+              color: '#318ec3',
+              align: 'left',
+              letterSpacing: '0.2em',
+              lineHeight: 1.2,
+              textTransform: 'uppercase',
+              opacity: 100,
+              rotate: 0,
+              animation: 'slide-up',
+              animationDelay: 0.2,
+              animationDuration: 1.0,
+              interactivity: { type: 'none', value: '', targetId: '' },
+              startHidden: false,
+              isDraggable: false
+            },
+            {
+              id: 'el-2',
+              type: 'text',
+              content: 'The Next Generation of Presentation Engineering',
+              x: 160, y: 420, w: 1600, h: 320,
+              fontSize: 88,
+              fontFamily: 'Outfit',
+              fontWeight: '800',
+              color: '#f9f9fa',
+              align: 'left',
+              letterSpacing: '-0.02em',
+              lineHeight: 1.1,
+              textTransform: 'none',
+              opacity: 100,
+              rotate: 0,
+              animation: 'fade',
+              animationDelay: 0.5,
+              animationDuration: 1.2,
+              interactivity: { type: 'none', value: '', targetId: '' },
+              startHidden: false,
+              isDraggable: false
+            },
+            {
+              id: 'el-3',
+              type: 'text',
+              content: 'Interactive HTML-native slide deck loaded instantly. Zero server load.',
+              x: 160, y: 780, w: 1200, h: 100,
+              fontSize: 24,
+              fontFamily: 'Inter',
+              fontWeight: '400',
+              color: '#f2f1e8',
+              align: 'left',
+              letterSpacing: '0',
+              lineHeight: 1.5,
+              textTransform: 'none',
+              opacity: 80,
+              rotate: 0,
+              animation: 'slide-up',
+              animationDelay: 0.8,
+              animationDuration: 1.0,
+              interactivity: { type: 'none', value: '', targetId: '' },
+              startHidden: false,
+              isDraggable: false
+            }
+          ]
+        }
+      ]);
+
+      const [activeSlideId, setActiveSlideId] = useState('slide-1');
+      const [activeElementId, setActiveElementId] = useState(null);
+      const [editorTab, setEditorTab] = useState('slides'); 
+      const [rightTab, setRightTab] = useState('properties'); 
+      
+      const [theme, setTheme] = useState({
+        primary: '#318ec3',
+        secondary: '#724b9e',
+        accent: '#b83f5c',
+        background: '#f9f9fa',
+        heading: '#232323',
+        text: '#232323',
+        link: '#318ec3',
+        button: '#318ec3'
+      });
+
+      const [customColors, setCustomColors] = useState([]);
+      const [uploadedFonts, setUploadedFonts] = useState([]); 
+      const [snapLines, setSnapLines] = useState({ x: null, y: null });
+      const [zoom, setZoom] = useState(0.4);
+
+      const canvasContainerRef = useRef(null);
+      const canvasViewportRef = useRef(null);
+
+      const [history, setHistory] = useState({ past: [], future: [] });
+
+      const pushToHistory = () => {
+        setHistory(prev => ({
+          past: [...prev.past, JSON.parse(JSON.stringify(slides))],
+          future: []
+        }));
+      };
+
+      const undo = () => {
+        if (history.past.length === 0) return;
+        const previous = history.past[history.past.length - 1];
+        const newPast = history.past.slice(0, history.past.length - 1);
+        
+        setHistory({
+          past: newPast,
+          future: [JSON.parse(JSON.stringify(slides)), ...history.future]
+        });
+        setSlides(previous);
+      };
+
+      const redo = () => {
+        if (history.future.length === 0) return;
+        const next = history.future[0];
+        const newFuture = history.future.slice(1);
+
+        setHistory({
+          past: [...history.past, JSON.parse(JSON.stringify(slides))],
+          future: newFuture
+        });
+        setSlides(next);
+      };
+
+      const updateSlideBackground = (bgObj) => {
+        pushToHistory();
+        setSlides(prev => prev.map(s => s.id === activeSlideId ? { ...s, background: bgObj } : s));
+      };
+
+      const handleThemeColorChange = (key, val) => {
+        setTheme(prev => ({ ...prev, [key]: val }));
+        if (!customColors.includes(val) && !BUILTIN_PALETTE.includes(val)) {
+          setCustomColors(prev => [val, ...prev.slice(0, 7)]);
+        }
+      };
+
+      useEffect(() => {
+        const handleKeyDown = (e) => {
+          if (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA' || isInlineEditing) return;
+
+          if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
+            e.preventDefault();
+            undo();
+          }
+          if ((e.ctrlKey || e.metaKey) && e.key === 'y') {
+            e.preventDefault();
+            redo();
+          }
+          if ((e.ctrlKey || e.metaKey) && e.key === 'd' && activeElementId) {
+            e.preventDefault();
+            duplicateElement();
+          }
+          if ((e.key === 'Delete' || e.key === 'Backspace') && activeElementId) {
+            e.preventDefault();
+            deleteSelectedElement();
+          }
+          if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) && activeElementId) {
+            e.preventDefault();
+            const step = e.shiftKey ? 10 : 2;
+            adjustActiveElementPosition(e.key, step);
+          }
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+      }, [slides, activeSlideId, activeElementId, history, isInlineEditing]);
+
+      const adjustActiveElementPosition = (direction, step) => {
+        pushToHistory();
+        setSlides(prev => prev.map(s => {
+          if (s.id !== activeSlideId) return s;
+          return {
+            ...s,
+            elements: s.elements.map(el => {
+              if (el.id !== activeElementId) return el;
+              let { x, y } = el;
+              if (direction === 'ArrowUp') y -= step;
+              if (direction === 'ArrowDown') y += step;
+              if (direction === 'ArrowLeft') x -= step;
+              if (direction === 'ArrowRight') x += step;
+              return { ...el, x, y };
+            })
+          };
+        }));
+      };
+
+      const fitToScreen = () => {
+        if (!canvasViewportRef.current) return;
+        const vpWidth = canvasViewportRef.current.clientWidth - 48;
+        const vpHeight = canvasViewportRef.current.clientHeight - 48;
+        
+        const scaleX = vpWidth / CANVAS_WIDTH;
+        const scaleY = vpHeight / CANVAS_HEIGHT;
+        const finalScale = Math.min(scaleX, scaleY, 1.2);
+        setZoom(Number(finalScale.toFixed(2)));
+      };
+
+      useEffect(() => {
+        fitToScreen();
+        window.addEventListener('resize', fitToScreen);
+        return () => window.removeEventListener('resize', fitToScreen);
+      }, [slides, activeSlideId]);
+
+      const addSlide = (bgValue = '#f9f9fa') => {
+        pushToHistory();
+        const nextId = `slide-${Date.now()}`;
+        const newSlideObj = {
+          id: nextId,
+          transition: 'fade',
+          background: { type: 'color', value: bgValue },
+          notes: '',
+          elements: [
+            {
+              id: `el-${Date.now()}`,
+              type: 'text',
+              content: 'Double Click to Edit Heading',
+              x: 160, y: 160, w: 1600, h: 100,
+              fontSize: 64,
+              fontFamily: 'Outfit',
+              fontWeight: '700',
+              color: 'var(--primary)',
+              align: 'left',
+              letterSpacing: '0',
+              lineHeight: 1.2,
+              textTransform: 'none',
+              opacity: 100,
+              rotate: 0,
+              animation: 'fade',
+              animationDelay: 0,
+              animationDuration: 1,
+              interactivity: { type: 'none', value: '', targetId: '' },
+              startHidden: false,
+              isDraggable: false
+            }
+          ]
+        };
+        setSlides(prev => [...prev, newSlideObj]);
+        setActiveSlideId(nextId);
+        setActiveElementId(null);
+      };
+
+      const duplicateSlide = (slideId) => {
+        pushToHistory();
+        const slideToDup = slides.find(s => s.id === slideId);
+        if (!slideToDup) return;
+        const newSlide = JSON.parse(JSON.stringify(slideToDup));
+        newSlide.id = `slide-${Date.now()}`;
+        
+        const activeIdx = slides.findIndex(s => s.id === slideId);
+        const updatedSlides = [...slides];
+        updatedSlides.splice(activeIdx + 1, 0, newSlide);
+        
+        setSlides(updatedSlides);
+        setActiveSlideId(newSlide.id);
+        setActiveElementId(null);
+      };
+
+      const deleteSlide = (slideId) => {
+        if (slides.length <= 1) return;
+        pushToHistory();
+        const targetIndex = slides.findIndex(s => s.id === slideId);
+        const filtered = slides.filter(s => s.id !== slideId);
+        setSlides(filtered);
+        
+        if (activeSlideId === slideId) {
+          const nextActiveIdx = targetIndex === 0 ? 0 : targetIndex - 1;
+          setActiveSlideId(filtered[nextActiveIdx].id);
+        }
+        setActiveElementId(null);
+      };
+
+      const moveSlide = (index, direction) => {
+        if (direction === 'up' && index === 0) return;
+        if (direction === 'down' && index === slides.length - 1) return;
+        pushToHistory();
+        
+        const targetIndex = direction === 'up' ? index - 1 : index + 1;
+        const reordered = [...slides];
+        const [removed] = reordered.splice(index, 1);
+        reordered.splice(targetIndex, 0, removed);
+        setSlides(reordered);
+      };
+
+      const addTemplateSlide = (type) => {
+        pushToHistory();
+        const nextId = `slide-${Date.now()}`;
+        let baseSlide = {
+          id: nextId,
+          transition: 'slide',
+          background: { type: 'color', value: '#1e293b' },
+          notes: 'Template slide config.',
+          elements: []
+        };
+
+        if (type === 'comparison') {
+          baseSlide.elements = [
+            { id: `el-t1-${Date.now()}`, type: 'text', content: 'COMPARE ADVANTAGES', x: 160, y: 120, w: 1600, h: 80, fontSize: 32, fontFamily: 'Outfit', fontWeight: '700', color: '#318ec3', align: 'center', letterSpacing: '0.1em', opacity: 100, rotate: 0, interactivity: { type: 'none', value: '', targetId: '' }, startHidden: false, isDraggable: false },
+            { id: `el-t2-${Date.now()}`, type: 'text', content: 'Legacy Presentation Files', x: 160, y: 260, w: 750, h: 60, fontSize: 44, fontFamily: 'Outfit', fontWeight: '600', color: '#f8fafc', align: 'center', letterSpacing: '0', opacity: 100, rotate: 0, interactivity: { type: 'none', value: '', targetId: '' }, startHidden: false, isDraggable: false },
+            { id: `el-t3-${Date.now()}`, type: 'text', content: 'HTML Interactive App Engine', x: 1010, y: 260, w: 750, h: 60, fontSize: 44, fontFamily: 'Outfit', fontWeight: '600', color: '#e8d227', align: 'center', letterSpacing: '0', opacity: 100, rotate: 0, interactivity: { type: 'none', value: '', targetId: '' }, startHidden: false, isDraggable: false },
+            { id: `el-t4-${Date.now()}`, type: 'shape', shapeType: 'rect', x: 160, y: 350, w: 750, h: 560, fillColor: '#334155', borderStyle: 'solid', borderWidth: 0, borderRadius: 16, opacity: 100, rotate: 0, interactivity: { type: 'none', value: '', targetId: '' }, startHidden: false, isDraggable: false },
+            { id: `el-t5-${Date.now()}`, type: 'text', content: '• Requires expensive software\n• Static screenshots only\n• Large unoptimized sizes\n• Broken links & formatting\n• Hard to load on mobile devices', x: 210, y: 400, w: 650, h: 460, fontSize: 32, fontFamily: 'Inter', fontWeight: '400', color: '#cbd5e1', align: 'left', lineHeight: 1.8, opacity: 100, rotate: 0, interactivity: { type: 'none', value: '', targetId: '' }, startHidden: false, isDraggable: false },
+            { id: `el-t6-${Date.now()}`, type: 'shape', shapeType: 'rect', x: 1010, y: 350, w: 750, h: 560, fillColor: '#0f172a', borderStyle: 'solid', borderWidth: 2, borderColor: '#e8d227', borderRadius: 16, opacity: 100, rotate: 0, interactivity: { type: 'none', value: '', targetId: '' }, startHidden: false, isDraggable: false },
+            { id: `el-t7-${Date.now()}`, type: 'text', content: '• Standalone 100% interactive web design\n• Fully embedded custom typography\n• Ultra responsive resizing engine\n• Seamless vector visual elements\n• Single click offline package integration', x: 1060, y: 400, w: 650, h: 460, fontSize: 32, fontFamily: 'Inter', fontWeight: '400', color: '#cbd5e1', align: 'left', lineHeight: 1.8, opacity: 100, rotate: 0, interactivity: { type: 'none', value: '', targetId: '' }, startHidden: false, isDraggable: false }
+          ];
+        } else if (type === 'stats') {
+          baseSlide.elements = [
+            { id: `el-s1-${Date.now()}`, type: 'text', content: 'OUR KEY METRICS', x: 160, y: 150, w: 1600, h: 80, fontSize: 32, fontFamily: 'Outfit', fontWeight: '700', color: '#724b9e', align: 'center', letterSpacing: '0.2em', opacity: 100, rotate: 0, interactivity: { type: 'none', value: '', targetId: '' }, startHidden: false, isDraggable: false },
+            { id: `el-s2-${Date.now()}`, type: 'shape', shapeType: 'rect', x: 160, y: 320, w: 460, h: 500, fillColor: '#1e293b', borderStyle: 'solid', borderWidth: 1, borderColor: '#334155', borderRadius: 24, opacity: 100, rotate: 0, interactivity: { type: 'none', value: '', targetId: '' }, startHidden: false, isDraggable: false },
+            { id: `el-s3-${Date.now()}`, type: 'text', content: '99%', x: 160, y: 400, w: 460, h: 120, fontSize: 100, fontFamily: 'Outfit', fontWeight: '800', color: '#318ec3', align: 'center', opacity: 100, rotate: 0, interactivity: { type: 'none', value: '', targetId: '' }, startHidden: false, isDraggable: false },
+            { id: `el-s4-${Date.now()}`, type: 'text', content: 'Interactive Client Engagement Rate', x: 200, y: 550, w: 380, h: 200, fontSize: 28, fontFamily: 'Inter', fontWeight: '500', color: '#94a3b8', align: 'center', opacity: 100, rotate: 0, interactivity: { type: 'none', value: '', targetId: '' }, startHidden: false, isDraggable: false },
+            { id: `el-s5-${Date.now()}`, type: 'shape', shapeType: 'rect', x: 730, y: 320, w: 460, h: 500, fillColor: '#1e293b', borderStyle: 'solid', borderWidth: 1, borderColor: '#334155', borderRadius: 24, opacity: 100, rotate: 0, interactivity: { type: 'none', value: '', targetId: '' }, startHidden: false, isDraggable: false },
+            { id: `el-s6-${Date.now()}`, type: 'text', content: '10x', x: 730, y: 400, w: 460, h: 120, fontSize: 100, fontFamily: 'Outfit', fontWeight: '800', color: '#e8d227', align: 'center', opacity: 100, rotate: 0, interactivity: { type: 'none', value: '', targetId: '' }, startHidden: false, isDraggable: false },
+            { id: `el-s7-${Date.now()}`, type: 'text', content: 'Faster Load and Development Cycle', x: 770, y: 550, w: 380, h: 200, fontSize: 28, fontFamily: 'Inter', fontWeight: '500', color: '#94a3b8', align: 'center', opacity: 100, rotate: 0, interactivity: { type: 'none', value: '', targetId: '' }, startHidden: false, isDraggable: false },
+            { id: `el-s8-${Date.now()}`, type: 'shape', shapeType: 'rect', x: 1300, y: 320, w: 460, h: 500, fillColor: '#1e293b', borderStyle: 'solid', borderWidth: 1, borderColor: '#334155', borderRadius: 24, opacity: 100, rotate: 0, interactivity: { type: 'none', value: '', targetId: '' }, startHidden: false, isDraggable: false },
+            { id: `el-s9-${Date.now()}`, type: 'text', content: '0kb', x: 1300, y: 400, w: 460, h: 120, fontSize: 100, fontFamily: 'Outfit', fontWeight: '800', color: '#b83f5c', align: 'center', opacity: 100, rotate: 0, interactivity: { type: 'none', value: '', targetId: '' }, startHidden: false, isDraggable: false },
+            { id: `el-s10-${Date.now()}`, type: 'text', content: 'External Database Dependencies', x: 1340, y: 550, w: 380, h: 200, fontSize: 28, fontFamily: 'Inter', fontWeight: '500', color: '#94a3b8', align: 'center', opacity: 100, rotate: 0, interactivity: { type: 'none', value: '', targetId: '' }, startHidden: false, isDraggable: false }
+          ];
+        } else if (type === 'flashcard') {
+          const cardTriggerId = `el-fc-${Date.now()}`;
+          const hiddenTextId = `el-ht-${Date.now()}`;
+          baseSlide.elements = [
+            {
+              id: `el-h1-${Date.now()}`,
+              type: 'text',
+              content: 'INTERACTIVE FLASHCARDS',
+              x: 160, y: 120, w: 1600, h: 80,
+              fontSize: 32,
+              fontFamily: 'Outfit',
+              fontWeight: '700',
+              color: '#e8d227',
+              align: 'center',
+              letterSpacing: '0.1em',
+              opacity: 100, rotate: 0,
+              interactivity: { type: 'none', value: '', targetId: '' },
+              startHidden: false, isDraggable: false
+            },
+            {
+              id: cardTriggerId,
+              type: 'button',
+              content: 'CLICK TO REVEAL ANSWER',
+              x: 160, y: 350, w: 750, h: 400,
+              fontSize: 32,
+              fontFamily: 'Outfit',
+              fontWeight: '700',
+              color: '#ffffff',
+              fillColor: '#724b9e',
+              borderRadius: 24,
+              align: 'center',
+              opacity: 100, rotate: 0,
+              interactivity: { type: 'reveal', value: '', targetId: hiddenTextId },
+              startHidden: false, isDraggable: false
+            },
+            {
+              id: hiddenTextId,
+              type: 'text',
+              content: 'Genially-style interactive actions are fully operational!\n\nYou can click the button to reveal this hidden answer block.',
+              x: 1010, y: 350, w: 750, h: 400,
+              fontSize: 36,
+              fontFamily: 'Inter',
+              fontWeight: '400',
+              color: '#318ec3',
+              align: 'center',
+              lineHeight: 1.5,
+              opacity: 100, rotate: 0,
+              interactivity: { type: 'none', value: '', targetId: '' },
+              startHidden: true, isDraggable: false
+            }
+          ];
+        }
+
+        setSlides(prev => [...prev, baseSlide]);
+        setActiveSlideId(nextId);
+        setActiveElementId(null);
+      };
+
+      const addElement = (type, customProps = {}) => {
+        pushToHistory();
+        const elementId = `el-${Date.now()}`;
+        
+        let newElement = {
+          id: elementId,
+          type: type,
+          x: 400,
+          y: 400,
+          w: 400,
+          h: 200,
+          rotate: 0,
+          opacity: 100,
+          animation: 'none',
+          animationDelay: 0,
+          animationDuration: 1.0,
+          interactivity: { type: 'none', value: '', targetId: '' },
+          startHidden: false,
+          isDraggable: false,
+          dragRules: { targetId: '', onDropAction: 'none', actionTargetId: '', successMessage: '' },
+          ...customProps
+        };
+
+        if (type === 'text') {
+          newElement = {
+            ...newElement,
+            content: customProps.content || 'Start Typing...',
+            w: 800,
+            h: 120,
+            fontSize: customProps.fontSize || 48,
+            fontFamily: customProps.fontFamily || 'Poppins',
+            fontWeight: customProps.fontWeight || '400',
+            color: customProps.color || '#232323',
+            align: 'left',
+            lineHeight: 1.3,
+            letterSpacing: '0',
+            textTransform: 'none'
+          };
+        } else if (type === 'shape') {
+          newElement = {
+            ...newElement,
+            shapeType: customProps.shapeType || 'rect',
+            w: 300,
+            h: 300,
+            fillColor: '#318ec3',
+            borderStyle: 'solid',
+            borderWidth: 0,
+            borderColor: '#232323',
+            borderRadius: customProps.shapeType === 'circle' ? 150 : 8
+          };
+        } else if (type === 'icon') {
+          newElement = {
+            ...newElement,
+            iconKey: customProps.iconKey || 'computer',
+            w: 150,
+            h: 150,
+            color: '#724b9e'
+          };
+        } else if (type === 'button') {
+          newElement = {
+            ...newElement,
+            content: 'CLICK ACTION',
+            w: 320,
+            h: 80,
+            fontSize: 20,
+            fontFamily: 'Inter',
+            fontWeight: '600',
+            color: '#ffffff',
+            fillColor: '#b83f5c',
+            borderRadius: 8,
+            align: 'center'
+          };
+        }
+
+        setSlides(prev => prev.map(s => {
+          if (s.id !== activeSlideId) return s;
+          return {
+            ...s,
+            elements: [...s.elements, newElement]
+          };
+        }));
+        
+        setActiveElementId(elementId);
+      };
+
+      const duplicateElement = () => {
+        if (!activeElementId) return;
+        pushToHistory();
+        let targetEl = null;
+        
+        setSlides(prev => prev.map(s => {
+          if (s.id !== activeSlideId) return s;
+          const found = s.elements.find(el => el.id === activeElementId);
+          if (!found) return s;
+          
+          targetEl = JSON.parse(JSON.stringify(found));
+          targetEl.id = `el-${Date.now()}`;
+          targetEl.x += 40;
+          targetEl.y += 40;
+
+          return {
+            ...s,
+            elements: [...s.elements, targetEl]
+          };
+        }));
+
+        if (targetEl) {
+          setActiveElementId(targetEl.id);
+        }
+      };
+
+      const deleteSelectedElement = () => {
+        if (!activeElementId) return;
+        pushToHistory();
+        setSlides(prev => prev.map(s => {
+          if (s.id !== activeSlideId) return s;
+          return {
+            ...s,
+            elements: s.elements.filter(el => el.id !== activeElementId)
+          };
+        }));
+        setActiveElementId(null);
+      };
+
+      const handleElementMouseDown = (e, elementId, action = 'drag') => {
+        e.stopPropagation();
+        e.preventDefault();
+        
+        setActiveElementId(elementId);
+        
+        const currentSlide = slides.find(s => s.id === activeSlideId);
+        const element = currentSlide.elements.find(el => el.id === elementId);
+        if (!element) return;
+
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const startLeft = element.x;
+        const startTop = element.y;
+        const startWidth = element.w;
+        const startHeight = element.h;
+
+        const elementCenter = {
+          x: startLeft + startWidth / 2,
+          y: startTop + startHeight / 2
+        };
+
+        const handleMouseMove = (moveEvent) => {
+          const deltaX = (moveEvent.clientX - startX) / zoom;
+          const deltaY = (moveEvent.clientY - startY) / zoom;
+
+          let updatedProps = {};
+
+          if (action === 'drag') {
+            let nextX = Math.round(startLeft + deltaX);
+            let nextY = Math.round(startTop + deltaY);
+
+            const midX = nextX + startWidth / 2;
+            const midY = nextY + startHeight / 2;
+            let guideX = null;
+            let guideY = null;
+
+            if (Math.abs(midX - 960) < 15) {
+              nextX = 960 - startWidth / 2;
+              guideX = 960;
+            }
+            if (Math.abs(midY - 540) < 15) {
+              nextY = 540 - startHeight / 2;
+              guideY = 540;
+            }
+
+            setSnapLines({ x: guideX, y: guideY });
+            updatedProps = { x: nextX, y: nextY };
+          } 
+          else if (action.startsWith('resize-')) {
+            const direction = action.split('-')[1];
+            let nextW = startWidth;
+            let nextH = startHeight;
+            let nextX = startLeft;
+            let nextY = startTop;
+
+            if (direction.includes('e')) {
+              nextW = Math.max(20, Math.round(startWidth + deltaX));
+            }
+            if (direction.includes('s')) {
+              nextH = Math.max(20, Math.round(startHeight + deltaY));
+            }
+            if (direction.includes('w')) {
+              const potentialW = Math.round(startWidth - deltaX);
+              if (potentialW > 20) {
+                nextW = potentialW;
+                nextX = Math.round(startLeft + deltaX);
+              }
+            }
+            if (direction.includes('n')) {
+              const potentialH = Math.round(startHeight - deltaY);
+              if (potentialH > 20) {
+                nextH = potentialH;
+                nextY = Math.round(startTop + deltaY);
+              }
+            }
+
+            updatedProps = { w: nextW, h: nextH, x: nextX, y: nextY };
+          }
+          else if (action === 'rotate') {
+            const canvasRect = canvasViewportRef.current.getBoundingClientRect();
+            const screenCenterX = canvasRect.left + (elementCenter.x * zoom);
+            const screenCenterY = canvasRect.top + (elementCenter.y * zoom);
+
+            const angleRad = Math.atan2(moveEvent.clientY - screenCenterY, moveEvent.clientX - screenCenterX);
+            let angleDeg = Math.round(angleRad * (180 / Math.PI)) - 90;
+            
+            if (Math.abs(angleDeg % 45) < 5 || Math.abs(angleDeg % 45) > 40) {
+              angleDeg = Math.round(angleDeg / 45) * 45;
+            }
+
+            updatedProps = { rotate: angleDeg };
+          }
+
+          setSlides(prev => prev.map(s => {
+            if (s.id !== activeSlideId) return s;
+            return {
+              ...s,
+              elements: s.elements.map(el => {
+                if (el.id !== elementId) return el;
+                return { ...el, ...updatedProps };
+              })
+            };
+          }));
+        };
+
+        const handleMouseUp = () => {
+          document.removeEventListener('mousemove', handleMouseMove);
+          document.removeEventListener('mouseup', handleMouseUp);
+          setSnapLines({ x: null, y: null });
+          pushToHistory();
+        };
+
+        document.addEventListener('mousemove', handleMouseMove);
+        document.addEventListener('mouseup', handleMouseUp);
+      };
+
+      const handleActiveElementPropChange = (propName, value) => {
+        pushToHistory();
+        setSlides(prev => prev.map(s => {
+          if (s.id !== activeSlideId) return s;
+          return {
+            ...s,
+            elements: s.elements.map(el => {
+              if (el.id !== activeElementId) return el;
+              return { ...el, [propName]: value };
+            })
+          };
+        }));
+      };
+
+      const activeSlide = useMemo(() => {
+        return slides.find(s => s.id === activeSlideId) || slides[0];
+      }, [slides, activeSlideId]);
+
+      const activeElement = useMemo(() => {
+        if (!activeSlide || !activeElementId) return null;
+        return activeSlide.elements.find(el => el.id === activeElementId) || null;
+      }, [activeSlide, activeElementId]);
+
+      const handleImageLibraryUpload = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          const newUploadedImg = {
+            id: `upl-${Date.now()}`,
+            src: event.target.result,
+            name: file.name
+          };
+          setUploadedSessionImages(prev => [newUploadedImg, ...prev]);
+        };
+        reader.readAsDataURL(file);
+      };
+
+      const handleImageUpload = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          addElement('image', {
+            src: event.target.result,
+            fileName: file.name,
+            w: 600,
+            h: 400,
+            borderRadius: 8,
+            shadow: 'md',
+            opacity: 100,
+            interactivity: { type: 'none', value: '', targetId: '' },
+            startHidden: false,
+            isDraggable: false,
+            dragRules: { targetId: '', onDropAction: 'none', actionTargetId: '', successMessage: '' }
+          });
+        };
+        reader.readAsDataURL(file);
+      };
+
+      const handleFontUpload = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          const fontName = file.name.split('.')[0].replace(/[^a-zA-Z0-9]/g, '');
+          const extension = file.name.split('.').pop();
+          const base64Data = event.target.result;
+          
+          const newFontObj = {
+            name: fontName,
+            dataURL: base64Data,
+            extension: extension
+          };
+
+          setUploadedFonts(prev => [...prev, newFontObj]);
+
+          const fontFaceCSS = `
+            @font-face {
+              font-family: '${fontName}';
+              src: url('${base64Data}');
+            }
+          `;
+          const style = document.createElement('style');
+          style.innerHTML = fontFaceCSS;
+          document.head.appendChild(style);
+        };
+        reader.readAsDataURL(file);
+      };
+
+      const [isInlineEditing, setIsInlineEditing] = useState(false);
+      const inlineEditorTextarea = useRef(null);
+
+      useEffect(() => {
+        if (isInlineEditing && inlineEditorTextarea.current) {
+          inlineEditorTextarea.current.focus();
+          inlineEditorTextarea.current.select();
+        }
+      }, [isInlineEditing]);
+
+      const changeLayerDepth = (direction) => {
+        if (!activeElementId) return;
+        pushToHistory();
+
+        setSlides(prev => prev.map(s => {
+          if (s.id !== activeSlideId) return s;
+          const idx = s.elements.findIndex(el => el.id === activeElementId);
+          if (idx === -1) return s;
+
+          const reordered = [...s.elements];
+          const [target] = reordered.splice(idx, 1);
+
+          if (direction === 'forward' && idx < s.elements.length - 1) {
+            reordered.splice(idx + 1, 0, target);
+          } else if (direction === 'backward' && idx > 0) {
+            reordered.splice(idx - 1, 0, target);
+          } else if (direction === 'front') {
+            reordered.push(target);
+          } else if (direction === 'back') {
+            reordered.unshift(target);
+          } else {
+            reordered.splice(idx, 0, target);
+          }
+
+          return { ...s, elements: reordered };
+        }));
+      };
+
+      const getElementStyles = (el) => {
+        const styles = {
+          position: 'absolute',
+          left: `${el.x}px`,
+          top: `${el.y}px`,
+          width: `${el.w}px`,
+          height: `${el.h}px`,
+          transform: `rotate(${el.rotate || 0}deg)`,
+          opacity: (el.opacity || 100) / 100,
+          zIndex: 10,
+        };
+
+        if (el.type === 'text') {
+          return {
+            ...styles,
+            fontFamily: el.fontFamily,
+            fontSize: `${el.fontSize}px`,
+            fontWeight: el.fontWeight || '400',
+            color: el.color,
+            textAlign: el.align,
+            lineHeight: el.lineHeight || 1.3,
+            letterSpacing: el.letterSpacing || 'normal',
+            textTransform: el.textTransform || 'none',
+            whiteSpace: 'pre-wrap',
+            wordBreak: 'break-word',
+          };
+        }
+
+        if (el.type === 'shape') {
+          return {
+            ...styles,
+            backgroundColor: el.fillColor,
+            borderStyle: el.borderStyle || 'none',
+            borderWidth: `${el.borderWidth || 0}px`,
+            borderColor: el.borderColor || 'transparent',
+            borderRadius: `${el.borderRadius || 0}px`,
+          };
+        }
+
+        if (el.type === 'icon') {
+          return {
+            ...styles,
+            color: el.color || '#232323',
+          };
+        }
+
+        if (el.type === 'button') {
+          return {
+            ...styles,
+            backgroundColor: el.fillColor,
+            borderRadius: `${el.borderRadius || 8}px`,
+            fontFamily: el.fontFamily || 'Inter',
+            fontSize: `${el.fontSize || 20}px`,
+            fontWeight: el.fontWeight || '600',
+            color: el.color || '#ffffff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer'
+          };
+        }
+
+        return styles;
+      };
+
+      // Formulates a human-readable identifier for targets on dropdowns
+      const getElementDisplayName = (el, index) => {
+        if (el.type === 'text') {
+          const snippet = el.content ? el.content.substring(0, 20) : 'Empty text';
+          return `Text ("${snippet}...")`;
+        }
+        if (el.type === 'image') {
+          return `Image ("${el.fileName || 'custom_upload.png'}")`;
+        }
+        if (el.type === 'shape') {
+          return `Shape (${el.shapeType || 'rectangle'})`;
+        }
+        if (el.type === 'icon') {
+          return `Icon (${el.iconKey || 'star'})`;
+        }
+        if (el.type === 'button') {
+          return `Button ("${el.content || 'Click'}")`;
+        }
+        return `${el.type.toUpperCase()} #${index + 1}`;
+      };
+
+      const startLivePreview = () => {
+        const index = slides.findIndex(s => s.id === activeSlideId);
+        setPreviewSlideIdx(index !== -1 ? index : 0);
+        
+        const initialVisibleMap = {};
+        slides.forEach(slide => {
+          slide.elements.forEach(el => {
+            initialVisibleMap[el.id] = !el.startHidden;
+          });
+        });
+        setPreviewVisibleMap(initialVisibleMap);
+        setPreviewActiveModal(null);
+        setPreviewNotification(null);
+        setIsPreviewMode(true);
+      };
+
+      const handlePreviewDrag = (e, elId, rules) => {
+        e.preventDefault();
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const targetElement = document.getElementById(`preview-el-${elId}`);
+        if (!targetElement) return;
+
+        const initialLeft = parseFloat(targetElement.style.left) || 0;
+        const initialTop = parseFloat(targetElement.style.top) || 0;
+
+        const onPointerMove = (moveEvent) => {
+          const dx = moveEvent.clientX - startX;
+          const dy = moveEvent.clientY - startY;
+          targetElement.style.left = (initialLeft + dx) + 'px';
+          targetElement.style.top = (initialTop + dy) + 'px';
+        };
+
+        const onPointerUp = () => {
+          document.removeEventListener('pointermove', onPointerMove);
+          document.removeEventListener('pointerup', onPointerUp);
+
+          // Evaluate Custom Drop Target Instruction rules set by presenter/user!
+          if (rules && rules.targetId) {
+            const dropZoneEl = document.getElementById(`preview-el-${rules.targetId}`);
+            if (dropZoneEl) {
+              const dragRect = targetElement.getBoundingClientRect();
+              const zoneRect = dropZoneEl.getBoundingClientRect();
+
+              // Check geometrical overlap collision bounding boxes
+              const isColliding = !(
+                dragRect.right < zoneRect.left ||
+                dragRect.left > zoneRect.right ||
+                dragRect.bottom < zoneRect.top ||
+                dragRect.top > zoneRect.bottom
+              );
+
+              if (isColliding) {
+                // Drop collision trigger activated!
+                if (rules.onDropAction === 'reveal-element' && rules.actionTargetId) {
+                  setPreviewVisibleMap(prev => ({ ...prev, [rules.actionTargetId]: true }));
+                } else if (rules.onDropAction === 'hide-element' && rules.actionTargetId) {
+                  setPreviewVisibleMap(prev => ({ ...prev, [rules.actionTargetId]: false }));
+                }
+                
+                if (rules.successMessage) {
+                  setPreviewNotification(rules.successMessage);
+                }
+              }
+            }
+          }
+        };
+
+        document.addEventListener('pointermove', onPointerMove);
+        document.addEventListener('pointerup', onPointerUp);
+      };
+
+      const handlePresentationDownload = async () => {
+        const zip = new JSZip();
+
+        let fontFaceDeclarations = '';
+        const fontsFolder = zip.folder("fonts");
+        const imagesFolder = zip.folder("images");
+
+        uploadedFonts.forEach(font => {
+          const cleanBase64 = font.dataURL.split(',')[1];
+          fontsFolder.file(`${font.name}.${font.extension}`, cleanBase64, { base64: true });
+          
+          fontFaceDeclarations += `
+            @font-face {
+              font-family: "${font.name}";
+              src: url("../fonts/${font.name}.${font.extension}");
+            }
+          `;
+        });
+
+        let assetCounter = 0;
+
+        const processedSlides = slides.map(slide => {
+          const updatedElements = slide.elements.map(el => {
+            if (el.type === 'image' && el.src.startsWith('data:')) {
+              assetCounter++;
+              const cleanBase64 = el.src.split(',')[1];
+              const ext = el.src.split(';')[0].split('/')[1] || 'png';
+              const imgFileName = `asset_${assetCounter}.${ext}`;
+              
+              imagesFolder.file(imgFileName, cleanBase64, { base64: true });
+              return { ...el, src: `images/${imgFileName}` };
+            }
+            return el;
+          });
+          return { ...slide, elements: updatedElements };
+        });
+
+        const themeCSS = `
+          :root {
+            --background: ${theme.background};
+            --light: #f2f1e8;
+            --dark: #232323;
+            --primary: ${theme.primary};
+            --secondary: ${theme.secondary};
+            --highlight: #e8d227;
+            --accent: ${theme.accent};
+            --success: #77a766;
+            --heading: ${theme.heading};
+            --text-color: ${theme.text};
+            --link: ${theme.link};
+            --button: ${theme.button};
+          }
+        `;
+        zip.file("css/theme.css", themeCSS);
+
+        const styleCSS = `
+          ${fontFaceDeclarations}
+          
+          body {
+            background-color: var(--background);
+            color: var(--text-color);
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+          }
+
+          .reveal .slides {
+            text-align: left;
+          }
+
+          .presentation-slide-container {
+            width: 1920px;
+            height: 1080px;
+            position: relative;
+            overflow: hidden;
+            box-sizing: border-box;
+          }
+
+          .reveal .slides section * {
+            pointer-events: auto !important;
+          }
+
+          .reveal .slides section .animate-el {
+            opacity: 0;
+            visibility: hidden;
+            transition: all var(--duration, 0.8s) cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0s);
+          }
+
+          .reveal .slides section.present .animate-el {
+            opacity: 1 !important;
+            visibility: visible !important;
+            transform: none !important;
+          }
+
+          .reveal .slides section .animate-el.fade-up,
+          .reveal .slides section .animate-el.slide-up {
+            transform: translateY(80px);
+          }
+          .reveal .slides section .animate-el.fade-down,
+          .reveal .slides section .animate-el.slide-down {
+            transform: translateY(-80px);
+          }
+          .reveal .slides section .animate-el.fade-left,
+          .reveal .slides section .animate-el.slide-left {
+            transform: translateX(80px);
+          }
+          .reveal .slides section .animate-el.zoom {
+            transform: scale(0.75);
+          }
+
+          .draggable-element-presentation {
+            cursor: grab !important;
+            user-select: none;
+            touch-action: none;
+          }
+          .draggable-element-presentation:active {
+            cursor: grabbing !important;
+          }
+
+          [data-tooltip] {
+            position: relative;
+          }
+          [data-tooltip]::after {
+            content: attr(data-tooltip);
+            position: absolute;
+            bottom: 115%;
+            left: 50%;
+            transform: translateX(-50%) translateY(5px);
+            background: rgba(15, 23, 42, 0.95);
+            color: #ffffff;
+            padding: 10px 14px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 500;
+            white-space: pre-wrap;
+            width: max-content;
+            max-width: 320px;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s ease;
+            z-index: 9999;
+            font-family: 'Inter', sans-serif;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.2);
+            pointer-events: none;
+            line-height: 1.4;
+          }
+          [data-tooltip]:hover::after {
+            opacity: 1;
+            visibility: visible;
+            transform: translateX(-50%) translateY(0);
+          }
+        `;
+        zip.file("css/style.css", styleCSS);
+
+        let slidesMarkup = '';
+        processedSlides.forEach((slide, sIdx) => {
+          const bgVal = slide.background.type === 'color' ? slide.background.value : '#f9f9fa';
+          const bgAttr = `data-background-color="${bgVal}"`;
+
+          slidesMarkup += `
+            <section ${bgAttr} data-transition="${slide.transition}">
+              <div class="presentation-slide-container" id="slide-container-${slide.id}" style="background-color: ${bgVal};">
+          `;
+
+          slide.elements.forEach(el => {
+            const elStyles = getElementStyles(el);
+            
+            if (el.startHidden) {
+              elStyles.display = 'none';
+            }
+
+            let styleString = Object.entries(elStyles)
+              .map(([k, v]) => `${k.replace(/[A-Z]/g, m => "-" + m.toLowerCase())}:${v}`)
+              .join(';');
+
+            let classes = [];
+            if (el.isDraggable) {
+              classes.push('draggable-element-presentation');
+            }
+
+            if (el.animation && el.animation !== 'none') {
+              classes.push('animate-el');
+              classes.push(el.animation);
+              styleString += `;--duration:${el.animationDuration || 1.0}s;--delay:${el.animationDelay || 0}s;`;
+            }
+
+            let interactivityAttrs = '';
+            let cursorStyle = '';
+            
+            if (el.interactivity && el.interactivity.type !== 'none') {
+              classes.push('interactive-element');
+              cursorStyle = ';cursor:pointer';
+              if (el.interactivity.type === 'tooltip') {
+                interactivityAttrs = ` data-tooltip="${el.interactivity.value.replace(/"/g, '&quot;')}"`;
+              } else if (el.interactivity.type === 'window') {
+                const encodedContent = encodeURIComponent(el.interactivity.value);
+                interactivityAttrs = ` onclick="openInteractiveModal('${encodedContent}')"`;
+              } else if (el.interactivity.type === 'slide') {
+                const targetIndex = slides.findIndex(s => s.id === el.interactivity.value);
+                if (targetIndex !== -1) {
+                  interactivityAttrs = ` onclick="Reveal.slide(${targetIndex})"`;
+                }
+              } else if (el.interactivity.type === 'link') {
+                interactivityAttrs = ` onclick="window.open('${el.interactivity.value}', '_blank')"`;
+              } else if (el.interactivity.type === 'reveal' && el.interactivity.targetId) {
+                interactivityAttrs = ` onclick="revealPresentationElement('${el.interactivity.targetId}')"`;
+              } else if (el.interactivity.type === 'hide' && el.interactivity.targetId) {
+                interactivityAttrs = ` onclick="hidePresentationElement('${el.interactivity.targetId}')"`;
+              } else if (el.interactivity.type === 'toggle' && el.interactivity.targetId) {
+                interactivityAttrs = ` onclick="togglePresentationElement('${el.interactivity.targetId}')"`;
+              }
+            }
+
+            // Bind instructions set for drop target actions onto elements metadata attributes
+            if (el.isDraggable && el.dragRules && el.dragRules.targetId) {
+              interactivityAttrs += ` data-drop-target="${el.dragRules.targetId}" data-drop-action="${el.dragRules.onDropAction}" data-action-target="${el.dragRules.actionTargetId || ''}" data-success-message="${encodeURIComponent(el.dragRules.successMessage || '')}"`;
+            }
+
+            styleString += cursorStyle;
+            const classAttr = classes.length > 0 ? ` class="${classes.join(' ')}"` : '';
+
+            if (el.type === 'text') {
+              slidesMarkup += `<div id="${el.id}"${classAttr} style="${styleString}"${interactivityAttrs}>${el.content}</div>`;
+            } else if (el.type === 'shape') {
+              let svgTri = '';
+              if (el.shapeType === 'triangle') {
+                svgTri = `<svg class="w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none"><polygon points="50,0 0,100 100,100" fill="${el.fillColor}" stroke="${el.borderColor || 'transparent'}" stroke-width="${el.borderWidth || 0}" /></svg>`;
+              }
+              slidesMarkup += `<div id="${el.id}"${classAttr} style="${styleString}"${interactivityAttrs}>${svgTri}</div>`;
+            } else if (el.type === 'icon') {
+              slidesMarkup += `<div id="${el.id}"${classAttr} style="${styleString}"${interactivityAttrs}>${SVG_ICONS[el.iconKey]}</div>`;
+            } else if (el.type === 'button') {
+              slidesMarkup += `<div id="${el.id}"${classAttr} style="${styleString}"${interactivityAttrs}>${el.content}</div>`;
+            } else if (el.type === 'image') {
+              slidesMarkup += `<img id="${el.id}"${classAttr} src="${el.src}" style="${styleString};object-fit:cover;"${interactivityAttrs} />`;
+            }
+          });
+
+          slidesMarkup += `
+              </div>
+            </section>
+          `;
+        });
+
+        const indexHTML = `
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+            <title>CanvasFlow Standalone Presentation</title>
+            
+            <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@4.5.0/dist/reset.css">
+            <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@4.5.0/dist/reveal.css">
+            <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@4.5.0/dist/theme/black.css" id="theme-base">
+            
+            <link rel="stylesheet" href="css/theme.css">
+            <link rel="stylesheet" href="css/style.css">
+            <style>
+              .reveal .slides section {
+                width: 1920px !important;
+                height: 1080px !important;
+                padding: 0 !important;
+              }
+              #notification-banner {
+                position: fixed;
+                bottom: 24px;
+                right: 24px;
+                background: #10b981;
+                color: white;
+                padding: 16px 24px;
+                border-radius: 12px;
+                box-shadow: 0 10px 15px -3px rgba(0,0,0,0.3);
+                font-family: 'Inter', sans-serif;
+                font-weight: 600;
+                font-size: 16px;
+                z-index: 100000;
+                transform: translateY(100px);
+                opacity: 0;
+                transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+              }
+              #notification-banner.active {
+                transform: translateY(0);
+                opacity: 1;
+              }
+            </style>
+          </head>
+          <body>
+            <div class="reveal">
+              <div class="slides">
+                ${slidesMarkup}
+              </div>
+            </div>
+
+            <!-- Global Drop Action Toast system -->
+            <div id="notification-banner">Action Triggered!</div>
+
+            <!-- Standalone modal framework -->
+            <div id="genially-modal" style="display:none; position:fixed; inset:0; background:rgba(15, 23, 42, 0.65); backdrop-filter: blur(4px); z-index:99999; align-items:center; justify-content:center; font-family:'Inter', sans-serif; animation: fadeIn 0.25s ease;">
+              <div style="background:white; color:#1e293b; padding:32px; border-radius:16px; max-width:640px; width:90%; position:relative; box-shadow:0 25px 50px -12px rgba(0,0,0,0.25); border: 1px solid #f1f5f9; animation: slideUp 0.25s ease;">
+                <button onclick="closeInteractiveModal()" style="position:absolute; top:16px; right:20px; background:none; border:none; font-size:28px; cursor:pointer; color:#94a3b8; transition: color 0.15s ease;" onmouseover="this.style.color='#475569'" onmouseout="this.style.color='#94a3b8'">&times;</button>
+                <div id="genially-modal-body" style="font-size:16px; line-height:1.6; white-space: pre-wrap;"></div>
+              </div>
+            </div>
+
+            <style>
+              @keyframes fadeIn {
+                from { opacity: 0; }
+                to { opacity: 1; }
+              }
+              @keyframes slideUp {
+                from { transform: translateY(20px); opacity: 0; }
+                to { transform: translateY(0); opacity: 1; }
+              }
+            </style>
+
+            <script>
+              function openInteractiveModal(encodedContent) {
+                const modal = document.getElementById('genially-modal');
+                const body = document.getElementById('genially-modal-body');
+                body.innerHTML = decodeURIComponent(encodedContent);
+                modal.style.display = 'flex';
+              }
+              function closeInteractiveModal() {
+                document.getElementById('genially-modal').style.display = 'none';
+              }
+
+              function revealPresentationElement(elementId) {
+                const el = document.getElementById(elementId);
+                if (el) {
+                  el.style.display = 'block';
+                  el.style.opacity = '1';
+                }
+              }
+              function hidePresentationElement(elementId) {
+                const el = document.getElementById(elementId);
+                if (el) {
+                  el.style.display = 'none';
+                }
+              }
+              function togglePresentationElement(elementId) {
+                const el = document.getElementById(elementId);
+                if (el) {
+                  if (el.style.display === 'none') {
+                    el.style.display = 'block';
+                    el.style.opacity = '1';
+                  } else {
+                    el.style.display = 'none';
+                  }
+                }
+              }
+
+              // Pointer event drag-and-drop listener with drop collision rules set during edit
+              document.addEventListener('DOMContentLoaded', () => {
+                document.querySelectorAll('.draggable-element-presentation').forEach(el => {
+                  el.addEventListener('pointerdown', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    
+                    const scale = (typeof Reveal !== 'undefined' && typeof Reveal.getScale === 'function') ? Reveal.getScale() : 1;
+                    const startX = e.clientX;
+                    const startY = e.clientY;
+                    const initialLeft = parseFloat(el.style.left) || 0;
+                    const initialTop = parseFloat(el.style.top) || 0;
+
+                    function onPointerMove(moveEvent) {
+                      const dx = (moveEvent.clientX - startX) / (scale || 1);
+                      const dy = (moveEvent.clientY - startY) / (scale || 1);
+                      el.style.left = (initialLeft + dx) + 'px';
+                      el.style.top = (initialTop + dy) + 'px';
+                    }
+
+                    function onPointerUp() {
+                      document.removeEventListener('pointermove', onPointerMove);
+                      document.removeEventListener('pointerup', onPointerUp);
+
+                      // Evaluate drop instruction criteria
+                      const dropTargetId = el.getAttribute('data-drop-target');
+                      if (dropTargetId) {
+                        const targetZone = document.getElementById(dropTargetId);
+                        if (targetZone) {
+                          const dragRect = el.getBoundingClientRect();
+                          const zoneRect = targetZone.getBoundingClientRect();
+
+                          const isColliding = !(
+                            dragRect.right < zoneRect.left ||
+                            dragRect.left > zoneRect.right ||
+                            dragRect.bottom < zoneRect.top ||
+                            dragRect.top > zoneRect.bottom
+                          );
+
+                          if (isColliding) {
+                            const action = el.getAttribute('data-drop-action');
+                            const actionTarget = el.getAttribute('data-action-target');
+                            const successMsg = decodeURIComponent(el.getAttribute('data-success-message') || '');
+
+                            if (action === 'reveal-element' && actionTarget) {
+                              revealPresentationElement(actionTarget);
+                            } else if (action === 'hide-element' && actionTarget) {
+                              hidePresentationElement(actionTarget);
+                            }
+
+                            if (successMsg) {
+                              const banner = document.getElementById('notification-banner');
+                              banner.innerText = successMsg;
+                              banner.classList.add('active');
+                              setTimeout(() => banner.classList.remove('active'), 4000);
+                            }
+                          }
+                        }
+                      }
+                    }
+
+                    document.addEventListener('pointermove', onPointerMove);
+                    document.addEventListener('pointerup', onPointerUp);
+                  });
+                });
+              });
+            <\/script>
+
+            <script src="https://cdn.jsdelivr.net/npm/reveal.js@4.5.0/dist/reveal.js"><\/script>
+            <script>
+              Reveal.initialize({
+                width: 1920,
+                height: 1080,
+                margin: 0.05,
+                minScale: 0.1,
+                maxScale: 2.0,
+                hash: true,
+                history: true,
+                controls: true,
+                progress: true,
+                center: true,
+                transition: 'fade',
+                keyboard: true,
+                touch: true
+              });
+            <\/script>
+          </body>
+          </html>
+        `;
+        zip.file("index.html", indexHTML);
+
+        const notesObj = {};
+        slides.forEach((slide, idx) => {
+          notesObj[`slide-${idx + 1}`] = slide.notes || "";
+        });
+        zip.file("notes.json", JSON.stringify(notesObj, null, 2));
+
+        const contentBlob = await zip.generateAsync({ type: "blob" });
+        saveAs(contentBlob, "presentation.zip");
+      };
+
+      return (
+        <div class={`h-full flex flex-col ${isDark ? 'dark' : ''}`}>
+          
+          {/* Live In-Editor Presentation Mode Fullscreen Player Cover overlay */}
+          {isPreviewMode && (
+            <div class="fixed inset-0 bg-slate-950 z-[9999] flex flex-col text-white font-sans select-none overflow-hidden">
+              {/* Preview Mode Controller Top Header HUD */}
+              <div class="h-14 bg-slate-900/90 border-b border-slate-800 px-6 flex items-center justify-between shrink-0 z-30">
+                <div class="flex items-center space-x-3">
+                  <span class="px-2 py-0.5 bg-purple-600 rounded text-[10px] font-bold uppercase tracking-widest animate-pulse">Live Preview Player</span>
+                  <span class="text-xs font-semibold text-slate-400">Slide {previewSlideIdx + 1} of {slides.length}</span>
+                </div>
+
+                <div class="flex items-center space-x-4">
+                  <div class="flex items-center bg-slate-850 p-1 rounded-lg space-x-1">
+                    <button 
+                      onClick={() => {
+                        setPreviewNotification(null);
+                        setPreviewSlideIdx(p => Math.max(0, p - 1));
+                      }}
+                      disabled={previewSlideIdx === 0}
+                      class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 rounded text-xs transition font-bold"
+                    >
+                      ◀ Prev
+                    </button>
+                    <button 
+                      onClick={() => {
+                        setPreviewNotification(null);
+                        setPreviewSlideIdx(p => Math.min(slides.length - 1, p + 1));
+                      }}
+                      disabled={previewSlideIdx === slides.length - 1}
+                      class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 rounded text-xs transition font-bold"
+                    >
+                      Next ▶
+                    </button>
+                  </div>
+
+                  <button 
+                    onClick={() => setIsPreviewMode(false)}
+                    class="px-4 py-1.5 bg-red-600 hover:bg-red-700 rounded-lg text-xs font-bold transition"
+                  >
+                    ✕ Exit Presentation
+                  </button>
+                </div>
+              </div>
+
+              {/* Centered Scale Presentation Area Container */}
+              <div class="flex-1 relative flex items-center justify-center bg-slate-950 p-4 overflow-hidden">
+                <div 
+                  class="relative aspect-video shadow-2xl transition-all duration-300 border border-slate-800 overflow-hidden"
+                  style={{
+                    width: '100%',
+                    maxWidth: '1280px',
+                    backgroundColor: slides[previewSlideIdx]?.background.type === 'color' ? slides[previewSlideIdx].background.value : '#f9f9fa',
+                  }}
+                >
+                  {/* Elements display mapping for active index */}
+                  {slides[previewSlideIdx]?.elements.map((el) => {
+                    const isVisible = previewVisibleMap[el.id] !== false;
+                    if (!isVisible) return null;
+
+                    const elStyles = getElementStyles(el);
+                    
+                    const pctLeft = (el.x / CANVAS_WIDTH) * 100;
+                    const pctTop = (el.y / CANVAS_HEIGHT) * 100;
+                    const pctWidth = (el.w / CANVAS_WIDTH) * 100;
+                    const pctHeight = (el.h / CANVAS_HEIGHT) * 100;
+
+                    const previewElementStyles = {
+                      ...elStyles,
+                      position: 'absolute',
+                      left: `${pctLeft}%`,
+                      top: `${pctTop}%`,
+                      width: `${pctWidth}%`,
+                      height: `${pctHeight}%`,
+                      fontSize: `calc(${el.fontSize}px * 0.66)`,
+                      pointerEvents: 'auto',
+                      cursor: el.isDraggable ? 'grab' : (el.interactivity?.type !== 'none' ? 'pointer' : 'default')
+                    };
+
+                    const triggerInteractivity = () => {
+                      if (!el.interactivity || el.interactivity.type === 'none') return;
+                      
+                      if (el.interactivity.type === 'window') {
+                        setPreviewActiveModal(el.interactivity.value);
+                      } else if (el.interactivity.type === 'slide') {
+                        const targetIdx = slides.findIndex(s => s.id === el.interactivity.value);
+                        if (targetIdx !== -1) setPreviewSlideIdx(targetIdx);
+                      } else if (el.interactivity.type === 'link') {
+                        window.open(el.interactivity.value, '_blank');
+                      } else if (el.interactivity.type === 'reveal' && el.interactivity.targetId) {
+                        setPreviewVisibleMap(prev => ({ ...prev, [el.interactivity.targetId]: true }));
+                      } else if (el.interactivity.type === 'hide' && el.interactivity.targetId) {
+                        setPreviewVisibleMap(prev => ({ ...prev, [el.interactivity.targetId]: false }));
+                      } else if (el.interactivity.type === 'toggle' && el.interactivity.targetId) {
+                        setPreviewVisibleMap(prev => ({ ...prev, [el.interactivity.targetId]: !prev[el.interactivity.targetId] }));
+                      }
+                    };
+
+                    return (
+                      <div
+                        key={el.id}
+                        id={`preview-el-${el.id}`}
+                        style={previewElementStyles}
+                        onClick={triggerInteractivity}
+                        onPointerDown={(e) => {
+                          if (el.isDraggable) {
+                            handlePreviewDrag(e, el.id);
+                          }
+                        }}
+                        className={`group ${el.isDraggable ? 'draggable-element-presentation' : ''}`}
+                        title={el.interactivity?.type === 'tooltip' ? el.interactivity.value : ''}
+                      >
+                        {/* Interactive Tooltip Overlay inside player */}
+                        {el.interactivity?.type === 'tooltip' && (
+                          <div class="absolute bottom-[105%] left-1/2 -translate-x-1/2 bg-slate-900 text-white font-medium text-[11px] p-2 rounded shadow-lg pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity z-50 whitespace-pre">
+                            {el.interactivity.value}
+                          </div>
+                        )}
+
+                        {el.type === 'text' && <div>{el.content}</div>}
+                        
+                        {el.type === 'shape' && (
+                          <div class="w-full h-full">
+                            {el.shapeType === 'triangle' ? (
+                              <svg class="w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none">
+                                <polygon points="50,0 0,100 100,100" fill={el.fillColor} stroke={el.borderColor || 'transparent'} strokeWidth={el.borderWidth || 0} />
+                              </svg>
+                            ) : null}
+                          </div>
+                        )}
+
+                        {el.type === 'icon' && (
+                          <div class="w-full h-full text-current" dangerouslySetInnerHTML={{ __html: SVG_ICONS[el.iconKey] }} />
+                        )}
+
+                        {el.type === 'button' && <div class="w-full h-full text-center flex items-center justify-center">{el.content}</div>}
+                        {el.type === 'image' && <img src={el.src} class="w-full h-full" style={{ objectFit: 'cover', borderRadius: `${el.borderRadius || 8}px` }} />}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Interactive Popup Modal overlay within presentation simulation mode */}
+              {previewActiveModal && (
+                <div class="fixed inset-0 bg-black/65 backdrop-blur-sm z-[10000] flex items-center justify-center p-4">
+                  <div class="bg-white text-slate-800 p-8 rounded-2xl max-w-lg w-full relative shadow-2xl border border-slate-100">
+                    <button 
+                      onClick={() => setPreviewActiveModal(null)}
+                      class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 text-2xl font-bold"
+                    >
+                      &times;
+                    </button>
+                    <div class="text-sm font-medium whitespace-pre-wrap leading-relaxed">
+                      {previewActiveModal}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Header Panel */}
+          <header class="h-16 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13131a] px-4 flex items-center justify-between z-30 shrink-0">
+            <div class="flex items-center space-x-3">
+              <div class="p-2 bg-brand-500 text-white rounded-lg shadow-md shadow-brand-500/20">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3v11.25A2.25 2.25 0 006 16.5h2.25M3.75 3h-1.5m1.5 0h16.5m0 0h1.5m-1.5 0v11.25A2.25 2.25 0 0118 16.5h-2.25m-7.5 0h7.5m-7.5 0l-1 3m8.5-3l1 3m0 0l.5 1.5m-.5-1.5h-9.5m0 0l-.5 1.5"></path>
+                </svg>
+              </div>
+              <div>
+                <span class="text-xs uppercase font-extrabold tracking-wider text-slate-400">CanvasFlow Engine</span>
+                <h1 class="text-base font-bold text-slate-800 dark:text-slate-100">Presentation Workspace</h1>
+              </div>
+            </div>
+
+            {/* Quick Actions / Zoom Controls */}
+            <div class="flex items-center space-x-3">
+              <div class="flex items-center bg-slate-100 dark:bg-slate-800 rounded-lg p-0.5 text-xs font-semibold">
+                <button 
+                  onClick={() => setZoom(prev => Math.max(0.1, +(prev - 0.1).toFixed(2)))}
+                  class="px-2.5 py-1.5 hover:bg-white dark:hover:bg-slate-700 rounded-md transition"
+                >
+                  -
+                </button>
+                <span class="px-3 text-slate-600 dark:text-slate-300 w-14 text-center">
+                  {Math.round(zoom * 100)}%
+                </span>
+                <button 
+                  onClick={() => setZoom(prev => Math.min(2.0, +(prev + 0.1).toFixed(2)))}
+                  class="px-2.5 py-1.5 hover:bg-white dark:hover:bg-slate-700 rounded-md transition"
+                >
+                  +
+                </button>
+                <button 
+                  onClick={fitToScreen}
+                  class="ml-1 px-2.5 py-1.5 bg-brand-500 hover:bg-brand-600 text-white rounded-md transition font-medium"
+                >
+                  Fit
+                </button>
+              </div>
+
+              {/* Undo / Redo */}
+              <div class="flex space-x-1">
+                <button 
+                  disabled={history.past.length === 0}
+                  onClick={undo}
+                  class="p-2 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 disabled:opacity-40"
+                  title="Undo (Ctrl+Z)"
+                >
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3"></path>
+                  </svg>
+                </button>
+                <button 
+                  disabled={history.future.length === 0}
+                  onClick={redo}
+                  class="p-2 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 disabled:opacity-40"
+                  title="Redo (Ctrl+Y)"
+                >
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 15l6-6m0 0l-6-6m6 6H9a6 6 0 000 12h3"></path>
+                  </svg>
+                </button>
+              </div>
+
+              <button 
+                onClick={() => setIsDark(!isDark)}
+                class="p-2 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition"
+              >
+                {isDark ? (
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m12.728 0l-.707-.707M6.343 6.343l-.707-.707M14 12a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
+                ) : (
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z"/></svg>
+                )}
+              </button>
+
+              {/* Play Live Preview Mode Trigger */}
+              <button 
+                onClick={startLivePreview}
+                class="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs rounded-xl shadow-lg shadow-purple-600/20 transition flex items-center space-x-2"
+              >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z" />
+                </svg>
+                <span>Play Presentation</span>
+              </button>
+
+              <button 
+                onClick={handlePresentationDownload}
+                class="px-4 py-2 bg-gradient-to-r from-brand-500 to-brand-600 hover:from-brand-600 hover:to-brand-700 text-white font-bold text-xs rounded-xl shadow-lg shadow-brand-500/20 transition flex items-center space-x-2"
+              >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"></path>
+                </svg>
+                <span>Download Presentation</span>
+              </button>
+            </div>
+          </header>
+
+          {/* Master Design Layout (3 Columns) */}
+          <div class="flex-1 flex overflow-hidden min-h-0 relative">
+            
+            {/* Left Sidebar: Assets & Slide Sorter */}
+            <aside class="w-80 bg-white dark:bg-[#13131a] border-r border-slate-200 dark:border-slate-800 flex flex-col z-20 shrink-0">
+              
+              {/* Tab Bar Selection */}
+              <div class="flex border-b border-slate-100 dark:border-slate-800 text-xs font-bold tracking-wide uppercase">
+                <button 
+                  onClick={() => setEditorTab('slides')}
+                  class={`flex-1 py-3.5 text-center transition ${editorTab === 'slides' ? 'border-b-2 border-brand-500 text-brand-500' : 'text-slate-400 dark:text-slate-500'}`}
+                >
+                  Slides
+                </button>
+                <button 
+                  onClick={() => setEditorTab('components')}
+                  class={`flex-1 py-3.5 text-center transition ${editorTab === 'components' ? 'border-b-2 border-brand-500 text-brand-500' : 'text-slate-400 dark:text-slate-500'}`}
+                >
+                  Components
+                </button>
+                <button 
+                  onClick={() => setEditorTab('uploads')}
+                  class={`flex-1 py-3.5 text-center transition ${editorTab === 'uploads' ? 'border-b-2 border-brand-500 text-brand-500' : 'text-slate-400 dark:text-slate-500'}`}
+                >
+                  Uploads
+                </button>
+                <button 
+                  onClick={() => setEditorTab('templates')}
+                  class={`flex-1 py-3.5 text-center transition ${editorTab === 'templates' ? 'border-b-2 border-brand-500 text-brand-500' : 'text-slate-400 dark:text-slate-500'}`}
+                >
+                  Templates
+                </button>
+              </div>
+
+              {/* Tab Contents: Slides Sorter */}
+              <div class="flex-1 overflow-y-auto p-4 space-y-4">
+                {editorTab === 'slides' && (
+                  <div class="space-y-4">
+                    <button 
+                      onClick={() => addSlide()}
+                      class="w-full py-3 border-2 border-dashed border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:border-brand-500 hover:text-brand-500 transition rounded-xl font-bold text-xs flex items-center justify-center space-x-2"
+                    >
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
+                      <span>New Slide</span>
+                    </button>
+
+                    <div class="space-y-3">
+                      {slides.map((slide, idx) => (
+                        <div 
+                          key={slide.id}
+                          onClick={() => {
+                            setActiveSlideId(slide.id);
+                            setActiveElementId(null);
+                          }}
+                          className={`group relative p-3 rounded-xl border transition-all cursor-pointer ${
+                            slide.id === activeSlideId 
+                              ? 'border-brand-500 bg-brand-50/50 dark:bg-brand-500/10' 
+                              : 'border-slate-100 dark:border-slate-900 bg-slate-50 dark:bg-slate-900/40 hover:border-slate-200 dark:hover:border-slate-800'
+                          }`}
+                        >
+                          <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-400">Slide {idx + 1}</span>
+                            <div class="opacity-0 group-hover:opacity-100 flex items-center space-x-1.5 transition-opacity">
+                              <button 
+                                onClick={(e) => { e.stopPropagation(); moveSlide(idx, 'up'); }}
+                                class="p-1 hover:bg-slate-200 dark:hover:bg-slate-800 rounded text-slate-500"
+                              >
+                                ▲
+                              </button>
+                              <button 
+                                onClick={(e) => { e.stopPropagation(); moveSlide(idx, 'down'); }}
+                                class="p-1 hover:bg-slate-200 dark:hover:bg-slate-800 rounded text-slate-500"
+                              >
+                                ▼
+                              </button>
+                              <button 
+                                onClick={(e) => { e.stopPropagation(); duplicateSlide(slide.id); }}
+                                class="p-1 hover:bg-slate-200 dark:hover:bg-slate-800 rounded text-slate-500"
+                                title="Duplicate Slide"
+                              >
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 12c0-1.232-.046-2.453-.138-3.662a4.006 4.006 0 00-3.7-3.7 48.656 48.656 0 00-7.324 0 4.006 4.006 0 00-3.7 3.7c-.017.22-.032.441-.046.662M19.5 12l3-3m-3 3l-3-3m-12 3c0 1.232.046 2.453.138 3.662a4.006 4.006 0 003.7 3.7 48.656 48.656 0 007.324 0 4.006 4.006 0 00-3.7 3.7c.017-.22.032-.441.046-.662M4.5 12l-3 3m3-3l3 3"/></svg>
+                              </button>
+                              <button 
+                                onClick={(e) => { e.stopPropagation(); deleteSlide(slide.id); }}
+                                class="p-1 hover:bg-red-50 dark:hover:bg-red-950/30 rounded text-red-500"
+                                title="Delete Slide"
+                              >
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"/></svg>
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Slide Mini-Preview Card */}
+                          <div class="mt-2 aspect-video bg-[#fafafa] dark:bg-slate-950 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 relative flex items-center justify-center">
+                            {slide.background.type === 'color' && (
+                              <div class="absolute inset-0" style={{ backgroundColor: slide.background.value }}></div>
+                            )}
+                            
+                            {/* Tiny preview placeholders */}
+                            <div class="absolute inset-2 flex flex-col justify-between pointer-events-none scale-75 origin-top-left">
+                              {slide.elements.slice(0, 3).map((el, eIdx) => (
+                                <div 
+                                  key={eIdx}
+                                  class="h-1 bg-slate-300 dark:bg-slate-700 rounded-full"
+                                  style={{ width: `${Math.min(el.w / 16, 100)}px`, opacity: 0.5 }}
+                                ></div>
+                              ))}
+                            </div>
+                            
+                            <span class="relative z-10 text-[10px] font-semibold opacity-30 select-none">Slide Preview</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Tab Contents: Dynamic Elements List */}
+                {editorTab === 'components' && (
+                  <div class="space-y-6">
+                    <div>
+                      <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Add Content Block</h4>
+                      <div class="grid grid-cols-2 gap-2">
+                        <button 
+                          onClick={() => addElement('text', { content: 'Insert Heading Title', fontSize: 72, fontWeight: '700' })}
+                          class="p-3 bg-slate-50 dark:bg-slate-900 rounded-xl hover:bg-brand-50 dark:hover:bg-brand-950/20 hover:text-brand-500 transition border border-transparent hover:border-brand-100 flex flex-col items-center justify-center text-center space-y-1.5"
+                        >
+                          <span class="text-base font-extrabold uppercase font-serif">T</span>
+                          <span class="text-[10px] font-bold">Heading</span>
+                        </button>
+                        <button 
+                          onClick={() => addElement('text', { content: 'Insert body copy paragraphs that can span over several rows in real-time.', fontSize: 24, fontWeight: '400' })}
+                          class="p-3 bg-slate-50 dark:bg-slate-900 rounded-xl hover:bg-brand-50 dark:hover:bg-brand-950/20 hover:text-brand-500 transition border border-transparent hover:border-brand-100 flex flex-col items-center justify-center text-center space-y-1.5"
+                        >
+                          <span class="text-sm">Abc</span>
+                          <span class="text-[10px] font-bold">Paragraph</span>
+                        </button>
+                        <button 
+                          onClick={() => addElement('button')}
+                          class="p-3 bg-slate-50 dark:bg-slate-900 rounded-xl hover:bg-brand-50 dark:hover:bg-brand-950/20 hover:text-brand-500 transition border border-transparent hover:border-brand-100 flex flex-col items-center justify-center text-center space-y-1.5"
+                        >
+                          <span class="px-2 py-0.5 bg-slate-300 dark:bg-slate-700 text-[8px] font-bold rounded-md">Button</span>
+                          <span class="text-[10px] font-bold">Interactive Button</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Add Geometric Shape</h4>
+                      <div class="grid grid-cols-3 gap-2">
+                        <button 
+                          onClick={() => addElement('shape', { shapeType: 'rect' })}
+                          class="p-2.5 bg-slate-50 dark:bg-slate-900 rounded-lg hover:bg-brand-50 dark:hover:bg-brand-950/20 hover:text-brand-500 transition flex flex-col items-center justify-center"
+                        >
+                          <div class="w-6 h-6 border-2 border-current rounded-md"></div>
+                        </button>
+                        <button 
+                          onClick={() => addElement('shape', { shapeType: 'circle' })}
+                          class="p-2.5 bg-slate-50 dark:bg-slate-900 rounded-lg hover:bg-brand-50 dark:hover:bg-brand-950/20 hover:text-brand-500 transition flex flex-col items-center justify-center"
+                        >
+                          <div class="w-6 h-6 border-2 border-current rounded-full"></div>
+                        </button>
+                        <button 
+                          onClick={() => addElement('shape', { shapeType: 'triangle' })}
+                          class="p-2.5 bg-slate-50 dark:bg-slate-900 rounded-lg hover:bg-brand-50 dark:hover:bg-brand-950/20 hover:text-brand-500 transition flex flex-col items-center justify-center"
+                        >
+                          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="12,2 2,22 22,22" /></svg>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Search Vector Icons</h4>
+                      <div class="grid grid-cols-3 gap-2">
+                        {Object.keys(SVG_ICONS).map(iconKey => (
+                          <button 
+                            key={iconKey}
+                            onClick={() => addElement('icon', { iconKey })}
+                            class="p-3 bg-slate-50 dark:bg-slate-900 hover:bg-brand-50 dark:hover:bg-brand-950/20 hover:text-brand-500 transition rounded-xl flex items-center justify-center"
+                            dangerouslySetInnerHTML={{ __html: SVG_ICONS[iconKey] }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Tab Contents: Media Upload Section */}
+                {editorTab === 'uploads' && (
+                  <div class="space-y-4">
+                    <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider">Asset Media Uploads</h4>
+                    
+                    {/* Drag and Drop Zone Container */}
+                    <label class="border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col items-center justify-center text-center cursor-pointer hover:border-brand-500 transition bg-slate-50 dark:bg-slate-900/40">
+                      <input type="file" accept="image/*" onChange={handleImageLibraryUpload} class="hidden" />
+                      <svg class="w-8 h-8 text-slate-400 mb-2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 16.5V9.75m0 0l3 3m-3-3l-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z"/></svg>
+                      <span class="text-xs font-extrabold text-slate-600 dark:text-slate-300">Upload Image File</span>
+                      <span class="text-[10px] text-slate-400 mt-1">Supports PNG, JPG, SVG, WebP</span>
+                    </label>
+
+                    {uploadedSessionImages.length > 0 && (
+                      <div class="space-y-2 pt-2">
+                        <span class="text-[10px] font-bold uppercase tracking-widest text-slate-400">Click Thumbnail to Add</span>
+                        <div class="grid grid-cols-2 gap-2">
+                          {uploadedSessionImages.map(img => (
+                            <div 
+                              key={img.id}
+                              onClick={() => addElement('image', { src: img.src, fileName: img.name, w: 600, h: 400 })}
+                              class="relative aspect-video border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden cursor-pointer group bg-slate-100 dark:bg-slate-950"
+                            >
+                              <img src={img.src} class="w-full h-full object-cover transition transform group-hover:scale-110" />
+                              <div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                                <span class="text-[9px] text-white font-bold bg-brand-500 px-1.5 py-0.5 rounded">Insert</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Tab Contents: Layout Templates */}
+                {editorTab === 'templates' && (
+                  <div class="space-y-4">
+                    <div class="bg-slate-50 dark:bg-slate-900 rounded-xl p-4 border border-slate-100 dark:border-slate-800 space-y-3">
+                      <span class="text-[10px] font-extrabold uppercase tracking-wider text-brand-500">Business Showcase</span>
+                      <h4 class="text-xs font-bold text-slate-700 dark:text-slate-300">Side-by-Side Comparison Slide</h4>
+                      <button 
+                        onClick={() => addTemplateSlide('comparison')}
+                        class="w-full py-2 bg-brand-500 hover:bg-brand-600 text-white font-bold rounded-lg text-xs transition"
+                      >
+                        Apply Layout
+                      </button>
+                    </div>
+
+                    <div class="bg-slate-50 dark:bg-slate-900 rounded-xl p-4 border border-slate-100 dark:border-slate-800 space-y-3">
+                      <span class="text-[10px] font-extrabold uppercase tracking-wider text-purple-500">Dashboard Metrics</span>
+                      <h4 class="text-xs font-bold text-slate-700 dark:text-slate-300">3-Column Key Metrics / KPI Blocks</h4>
+                      <button 
+                        onClick={() => addTemplateSlide('stats')}
+                        class="w-full py-2 bg-purple-500 hover:bg-purple-600 text-white font-bold rounded-lg text-xs transition"
+                      >
+                        Apply Layout
+                      </button>
+                    </div>
+
+                    <div class="bg-slate-50 dark:bg-slate-900 rounded-xl p-4 border border-slate-100 dark:border-slate-800 space-y-3">
+                      <span class="text-[10px] font-extrabold uppercase tracking-wider text-teal-500">Gamified Fact Deck</span>
+                      <h4 class="text-xs font-bold text-slate-700 dark:text-slate-300">Interactive Click to Reveal Flashcard</h4>
+                      <button 
+                        onClick={() => addTemplateSlide('flashcard')}
+                        class="w-full py-2 bg-teal-500 hover:bg-teal-600 text-white font-bold rounded-lg text-xs transition"
+                      >
+                        Apply Layout
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </aside>
+
+            {/* Central Slide Editor Workspace Viewport */}
+            <main class="flex-1 overflow-hidden flex flex-col min-w-0 bg-[#f1f3f7] dark:bg-[#0b0b0e] relative" ref={canvasViewportRef}>
+              
+              {/* Element Action Top Toolbar when element is focused */}
+              {activeElement && (
+                <div class="h-12 bg-white dark:bg-[#13131a] border-b border-slate-200 dark:border-slate-800 px-4 flex items-center justify-between z-10 shrink-0 text-xs font-semibold">
+                  <div class="flex items-center space-x-2">
+                    <span class="text-slate-400 font-bold uppercase tracking-wider text-[10px]">Active element: {activeElement.type}</span>
+                    <span class="text-slate-300 dark:text-slate-700">|</span>
+                    
+                    {/* Layer depths modifiers */}
+                    <button onClick={() => changeLayerDepth('forward')} class="px-2 py-1 bg-slate-100 dark:bg-slate-800 rounded font-semibold hover:bg-slate-200" title="Bring Forward">▲ Layer Forward</button>
+                    <button onClick={() => changeLayerDepth('backward')} class="px-2 py-1 bg-slate-100 dark:bg-slate-800 rounded font-semibold hover:bg-slate-200" title="Send Backward">▼ Layer Backward</button>
+                    <button onClick={() => changeLayerDepth('front')} class="px-2 py-1 bg-slate-100 dark:bg-slate-800 rounded font-semibold hover:bg-slate-200">🔲 Top</button>
+                    <button onClick={() => changeLayerDepth('back')} class="px-2 py-1 bg-slate-100 dark:bg-slate-800 rounded font-semibold hover:bg-slate-200">🔳 Bottom</button>
+                  </div>
+
+                  <div class="flex items-center space-x-2">
+                    <button 
+                      onClick={duplicateElement}
+                      class="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 rounded hover:bg-slate-200 text-slate-700 dark:text-slate-200 flex items-center space-x-1 font-bold"
+                    >
+                      <span>Duplicate</span>
+                    </button>
+                    <button 
+                      onClick={deleteSelectedElement}
+                      class="px-2.5 py-1 bg-red-100 dark:bg-red-950/20 text-red-600 rounded hover:bg-red-200 flex items-center space-x-1 font-bold"
+                    >
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Main Virtual Board */}
+              <div 
+                class="flex-1 overflow-auto p-8 flex items-center justify-center relative select-none"
+                onClick={() => {
+                  setActiveElementId(null);
+                  setIsInlineEditing(false);
+                }}
+              >
+                {/* Scaled Presentation Frame Container */}
+                <div 
+                  ref={canvasContainerRef}
+                  class="relative bg-white dark:bg-slate-900 shadow-2xl overflow-hidden aspect-video transition-all border border-slate-300 dark:border-slate-800 rounded-md"
+                  style={{
+                    width: `${CANVAS_WIDTH}px`,
+                    height: `${CANVAS_HEIGHT}px`,
+                    transform: `scale(${zoom})`,
+                    transformOrigin: 'center center',
+                    flexShrink: 0
+                  }}
+                >
+                  {/* Slide Background Color / Styling */}
+                  {activeSlide.background.type === 'color' && (
+                    <div class="absolute inset-0" style={{ backgroundColor: activeSlide.background.value }}></div>
+                  )}
+
+                  {/* Alignment helper grid snap lines */}
+                  {snapLines.x !== null && (
+                    <div 
+                      class="absolute top-0 bottom-0 border-l-2 border-dashed border-brand-500 snap-line z-40 pointer-events-none" 
+                      style={{ left: `${snapLines.x}px` }}
+                    ></div>
+                  )}
+                  {snapLines.y !== null && (
+                    <div 
+                      class="absolute left-0 right-0 border-t-2 border-dashed border-brand-500 snap-line z-40 pointer-events-none" 
+                      style={{ top: `${snapLines.y}px` }}
+                    ></div>
+                  )}
+
+                  {/* Genially Click to Reveal/Hide Connection Guide line */}
+                  {activeElement && ['reveal', 'hide', 'toggle'].includes(activeElement.interactivity?.type) && activeElement.interactivity?.targetId && (() => {
+                    const targetEl = activeSlide.elements.find(e => e.id === activeElement.interactivity.targetId);
+                    if (!targetEl) return null;
+                    const x1 = activeElement.x + activeElement.w / 2;
+                    const y1 = activeElement.y + activeElement.h / 2;
+                    const x2 = targetEl.x + targetEl.w / 2;
+                    const y2 = targetEl.y + targetEl.h / 2;
+                    return (
+                      <svg class="absolute inset-0 w-full h-full pointer-events-none z-[60]">
+                        <line 
+                          x1={x1} y1={y1} x2={x2} y2={y2} 
+                          stroke="#9061f9" stroke-width="4" 
+                          stroke-dasharray="8 8"
+                        />
+                        <circle cx={x2} cy={y2} r="12" fill="#9061f9" class="animate-ping opacity-75" />
+                        <circle cx={x2} cy={y2} r="7" fill="#9061f9" />
+                        <rect x={(x1 + x2)/2 - 50} y={(y1 + y2)/2 - 12} width="100" height="24" rx="6" fill="#9061f9" />
+                        <text x={(x1 + x2)/2} y={(y1 + y2)/2 + 4} fill="#ffffff" font-size="11" font-weight="bold" font-family="Inter" text-anchor="middle">
+                          {activeElement.interactivity.type.toUpperCase()} TRIGGER
+                        </text>
+                      </svg>
+                    );
+                  })()}
+
+                  {/* Drag and Drop dropzone Connection line */}
+                  {activeElement && activeElement.isDraggable && activeElement.dragRules?.targetId && (() => {
+                    const targetEl = activeSlide.elements.find(e => e.id === activeElement.dragRules.targetId);
+                    if (!targetEl) return null;
+                    const x1 = activeElement.x + activeElement.w / 2;
+                    const y1 = activeElement.y + activeElement.h / 2;
+                    const x2 = targetEl.x + targetEl.w / 2;
+                    const y2 = targetEl.y + targetEl.h / 2;
+                    return (
+                      <svg class="absolute inset-0 w-full h-full pointer-events-none z-[60]">
+                        <line 
+                          x1={x1} y1={y1} x2={x2} y2={y2} 
+                          stroke="#10b981" stroke-width="4" 
+                          stroke-dasharray="8 8"
+                        />
+                        <circle cx={x2} cy={y2} r="12" fill="#10b981" class="animate-ping opacity-75" />
+                        <circle cx={x2} cy={y2} r="7" fill="#10b981" />
+                        <rect x={(x1 + x2)/2 - 55} y={(y1 + y2)/2 - 12} width="110" height="24" rx="6" fill="#10b981" />
+                        <text x={(x1 + x2)/2} y={(y1 + y2)/2 + 4} fill="#ffffff" font-size="11" font-weight="bold" font-family="Inter" text-anchor="middle">
+                          TARGET ZONE
+                        </text>
+                      </svg>
+                    );
+                  })()}
+
+                  {/* Canvas Elements Mapping */}
+                  {activeSlide.elements.map((el) => {
+                    const isSelected = el.id === activeElementId;
+                    const inlineEditOnThis = isSelected && isInlineEditing;
+
+                    return (
+                      <div
+                        key={el.id}
+                        class={`absolute group select-none ${isSelected ? 'ring-2 ring-brand-500 z-50' : 'hover:ring-1 hover:ring-brand-300'}`}
+                        style={getElementStyles(el)}
+                        onClick={(e) => {
+                          e.stopPropagation(); // STOP BUBBLING TO CANVAS parent layout container (clears editor state on click)
+                        }}
+                        onMouseDown={(e) => {
+                          if (inlineEditOnThis) {
+                            return; // Stop drag initiation logic during an active editing session
+                          }
+                          handleElementMouseDown(e, el.id, 'drag');
+                        }}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          if (el.type === 'text') {
+                            setIsInlineEditing(true);
+                          }
+                        }}
+                      >
+                        {/* Interactive triggers visible labels */}
+                        {el.interactivity && el.interactivity.type !== 'none' && (
+                          <div class="absolute -top-3 -right-3 w-6 h-6 bg-purple-600 border border-white text-white rounded-full shadow-lg flex items-center justify-center z-55 animate-pulse pointer-events-none" title={`Interactive Trigger: ${el.interactivity.type}`}>
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                              <path stroke-linecap="round" stroke-linejoin="round" d="M15.042 21.672L13.684 16.6m0 0l-2.51 2.225.569-9.47 5.227 7.917-3.286-.672zM12 2.25V4.5m5.303.197l-1.591 1.591M21 12h-2.25m-.197 5.303l-1.591-1.591M12 21.75V19.5m-5.303-.197l1.591-1.591M3 12h2.25m-.197-5.303l1.591 1.591" />
+                            </svg>
+                          </div>
+                        )}
+
+                        {/* Drag and Drop Presentation Live Indicator */}
+                        {el.isDraggable && (
+                          <div class="absolute -bottom-3 -left-3 w-6 h-6 bg-emerald-600 border border-white text-white rounded-full shadow-lg flex items-center justify-center z-55 pointer-events-none" title="Draggable object in Presentation Mode">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                              <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75v4.5m0-4.5h-4.5m4.5 0L15 9m5.25 11.25v-4.5m0 4.5h-4.5m4.5 0L15 15" />
+                            </svg>
+                          </div>
+                        )}
+
+                        {/* Start Hidden Presentation Live Indicator */}
+                        {el.startHidden && (
+                          <div class="absolute -bottom-3 right-1/2 translate-x-1/2 w-6 h-6 bg-amber-600 border border-white text-white rounded-full shadow-lg flex items-center justify-center z-55 pointer-events-none" title="Starts hidden in presentation">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                              <path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
+                            </svg>
+                          </div>
+                        )}
+
+                        {/* Selected Resizer Handles */}
+                        {isSelected && !isInlineEditing && (
+                          <>
+                            <div class="absolute -top-1.5 -left-1.5 w-3.5 h-3.5 bg-brand-500 border border-white rounded-full cursor-nwse-resize" onMouseDown={(e) => handleElementMouseDown(e, el.id, 'resize-nw')} />
+                            <div class="absolute -top-1.5 -right-1.5 w-3.5 h-3.5 bg-brand-500 border border-white rounded-full cursor-nesw-resize" onMouseDown={(e) => handleElementMouseDown(e, el.id, 'resize-ne')} />
+                            <div class="absolute -bottom-1.5 -left-1.5 w-3.5 h-3.5 bg-brand-500 border border-white rounded-full cursor-nesw-resize" onMouseDown={(e) => handleElementMouseDown(e, el.id, 'resize-sw')} />
+                            <div class="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 bg-brand-500 border border-white rounded-full cursor-nwse-resize" onMouseDown={(e) => handleElementMouseDown(e, el.id, 'resize-se')} />
+                            <div class="absolute -top-1.5 left-1/2 -translate-x-1/2 w-3.5 h-3.5 bg-brand-500 border border-white rounded-full cursor-ns-resize" onMouseDown={(e) => handleElementMouseDown(e, el.id, 'resize-n')} />
+                            <div class="absolute bottom-1/2 translate-y-1/2 -right-1.5 w-3.5 h-3.5 bg-brand-500 border border-white rounded-full cursor-ew-resize" onMouseDown={(e) => handleElementMouseDown(e, el.id, 'resize-e')} />
+                            <div class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3.5 h-3.5 bg-brand-500 border border-white rounded-full cursor-ns-resize" onMouseDown={(e) => handleElementMouseDown(e, el.id, 'resize-s')} />
+                            <div class="absolute bottom-1/2 translate-y-1/2 -left-1.5 w-3.5 h-3.5 bg-brand-500 border border-white rounded-full cursor-ew-resize" onMouseDown={(e) => handleElementMouseDown(e, el.id, 'resize-w')} />
+
+                            {/* Rotation Handle */}
+                            <div class="absolute -top-10 left-1/2 -translate-x-1/2 flex flex-col items-center cursor-alias" onMouseDown={(e) => handleElementMouseDown(e, el.id, 'rotate')}>
+                              <div class="w-5 h-5 rounded-full bg-brand-500 border border-white shadow flex items-center justify-center">
+                                <svg class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24">
+                                  <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"></path>
+                                </svg>
+                              </div>
+                              <div class="w-0.5 h-5 bg-brand-500"></div>
+                            </div>
+                          </>
+                        )}
+
+                        {/* Element Inner Render Component */}
+                        {el.type === 'text' && (
+                          inlineEditOnThis ? (
+                            <textarea
+                              ref={inlineEditorTextarea}
+                              value={el.content}
+                              onChange={(e) => handleActiveElementPropChange('content', e.target.value)}
+                              onBlur={() => setIsInlineEditing(false)}
+                              onMouseDown={(e) => e.stopPropagation()} // Stop canvas dragging logic
+                              onKeyDown={(e) => e.stopPropagation()} // Stop delete/arrow keys trigger actions in workspace
+                              class="w-full h-full bg-slate-100 dark:bg-slate-850 text-slate-800 dark:text-slate-100 border-none outline-none resize-none p-0 m-0 focus:ring-0 select-text"
+                              style={{
+                                fontFamily: el.fontFamily,
+                                fontSize: `${el.fontSize}px`,
+                                fontWeight: el.fontWeight,
+                                textAlign: el.align,
+                                lineHeight: el.lineHeight || 1.3
+                              }}
+                            />
+                          ) : (
+                            <div class="w-full h-full outline-none select-none pointer-events-none">
+                              {el.content}
+                            </div>
+                          )
+                        )}
+
+                        {el.type === 'shape' && (
+                          <div class="w-full h-full flex items-center justify-center pointer-events-none">
+                            {el.shapeType === 'triangle' ? (
+                              <svg class="w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none">
+                                <polygon points="50,0 0,100 100,100" fill={el.fillColor} stroke={el.borderColor || 'transparent'} strokeWidth={el.borderWidth || 0} />
+                              </svg>
+                            ) : null}
+                          </div>
+                        )}
+
+                        {el.type === 'icon' && (
+                          <div class="w-full h-full pointer-events-none" dangerouslySetInnerHTML={{ __html: SVG_ICONS[el.iconKey] }} />
+                        )}
+
+                        {el.type === 'button' && (
+                          <div class="w-full h-full pointer-events-none">{el.content}</div>
+                        )}
+
+                        {el.type === 'image' && (
+                          <img src={el.src} class="w-full h-full pointer-events-none" style={{ objectFit: 'cover', borderRadius: `${el.borderRadius || 8}px` }} />
+                        )}
+                      </div>
+                    );
+                  })}
+                  
+                  {/* Visually map the trigger to its target reveal/hide element with a purple dotted connector path */}
+                  {activeElement && ['reveal', 'hide', 'toggle'].includes(activeElement.interactivity?.type) && activeElement.interactivity?.targetId && (() => {
+                    const targetEl = activeSlide.elements.find(e => e.id === activeElement.interactivity.targetId);
+                    if (!targetEl) return null;
+                    const x1 = activeElement.x + activeElement.w / 2;
+                    const y1 = activeElement.y + activeElement.h / 2;
+                    const x2 = targetEl.x + targetEl.w / 2;
+                    const y2 = targetEl.y + targetEl.h / 2;
+                    return (
+                      <svg class="absolute inset-0 w-full h-full pointer-events-none z-[60]">
+                        <line 
+                          x1={x1} y1={y1} x2={x2} y2={y2} 
+                          stroke="#9061f9" strokeWidth="4" 
+                          strokeDasharray="8 8"
+                        />
+                        <circle cx={x2} cy={y2} r="14" fill="#9061f9" class="animate-ping opacity-75" />
+                        <circle cx={x2} cy={y2} r="6" fill="#9061f9" />
+                        <rect x={(x1 + x2)/2 - 50} y={(y1 + y2)/2 - 12} width="100" height="24" rx="6" fill="#9061f9" />
+                        <text x={(x1 + x2)/2} y={(y1 + y2)/2 + 5} fill="#ffffff" font-size="11" font-weight="bold" text-anchor="middle" font-family="sans-serif">
+                          {activeElement.interactivity.type.toUpperCase()}
+                        </text>
+                      </svg>
+                    );
+                  })()}
+
+                  {/* Visually map the trigger to its drop zone target element with a green dotted connector path */}
+                  {activeElement && activeElement.isDraggable && activeElement.dragRules?.targetId && (() => {
+                    const targetEl = activeSlide.elements.find(e => e.id === activeElement.dragRules.targetId);
+                    if (!targetEl) return null;
+                    const x1 = activeElement.x + activeElement.w / 2;
+                    const y1 = activeElement.y + activeElement.h / 2;
+                    const x2 = targetEl.x + targetEl.w / 2;
+                    const y2 = targetEl.y + targetEl.h / 2;
+                    return (
+                      <svg class="absolute inset-0 w-full h-full pointer-events-none z-[60]">
+                        <line 
+                          x1={x1} y1={y1} x2={x2} y2={y2} 
+                          stroke="#10b981" strokeWidth="4" 
+                          strokeDasharray="8 8"
+                        />
+                        <circle cx={x2} cy={y2} r="14" fill="#10b981" class="animate-ping opacity-75" />
+                        <circle cx={x2} cy={y2} r="6" fill="#10b981" />
+                        <rect x={(x1 + x2)/2 - 50} y={(y1 + y2)/2 - 12} width="100" height="24" rx="6" fill="#10b981" />
+                        <text x={(x1 + x2)/2} y={(y1 + y2)/2 + 5} fill="#ffffff" font-size="11" font-weight="bold" font-family="sans-serif" text-anchor="middle">
+                          DROP ZONE
+                        </text>
+                      </svg>
+                    );
+                  })()}
+                </div>
+              </div>
+            </main>
+
+            {/* Right Sidebar: Contextual properties and Theme variables panel */}
+            <aside class="w-80 bg-white dark:bg-[#13131a] border-l border-slate-200 dark:border-slate-800 flex flex-col z-20 shrink-0">
+              <div class="flex border-b border-slate-100 dark:border-slate-800 text-xs font-bold tracking-wide uppercase">
+                <button 
+                  onClick={() => setRightTab('properties')}
+                  class={`flex-1 py-3.5 text-center transition ${rightTab === 'properties' ? 'border-b-2 border-brand-500 text-brand-500' : 'text-slate-400 dark:text-slate-500'}`}
+                >
+                  Properties
+                </button>
+                <button 
+                  onClick={() => setRightTab('theme')}
+                  class={`flex-1 py-3.5 text-center transition ${rightTab === 'theme' ? 'border-b-2 border-brand-500 text-brand-500' : 'text-slate-400 dark:text-slate-500'}`}
+                >
+                  Global Design
+                </button>
+                <button 
+                  onClick={() => setRightTab('notes')}
+                  class={`flex-1 py-3.5 text-center transition ${rightTab === 'notes' ? 'border-b-2 border-brand-500 text-brand-500' : 'text-slate-400 dark:text-slate-500'}`}
+                >
+                  Notes
+                </button>
+              </div>
+
+              {/* Contents Area */}
+              <div class="flex-1 overflow-y-auto p-4 space-y-6">
+                
+                {/* Properties Selector Panel */}
+                {rightTab === 'properties' && (
+                  activeElement ? (
+                    <div class="space-y-6">
+                      
+                      {/* Interactivity Section */}
+                      <div class="bg-purple-500/10 border border-purple-500/25 p-3.5 rounded-xl space-y-3">
+                        <div class="flex items-center space-x-2">
+                          <span class="text-base">✨</span>
+                          <h4 class="text-[11px] font-extrabold uppercase tracking-widest text-purple-600 dark:text-purple-400">Interactivity (Genially Actions)</h4>
+                        </div>
+                        
+                        <div>
+                          <label class="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">On Hover / Click Event</label>
+                          <select 
+                            value={activeElement.interactivity?.type || 'none'}
+                            onChange={(e) => handleActiveElementPropChange('interactivity', { 
+                              type: e.target.value, 
+                              value: e.target.value === 'slide' ? (slides[0]?.id || '') : '',
+                              targetId: ''
+                            })}
+                            class="w-full text-xs p-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-850 rounded-md font-semibold focus:ring-1 focus:ring-brand-500"
+                          >
+                            <option value="none">None</option>
+                            <option value="tooltip">💬 Hover Tooltip</option>
+                            <option value="window">🔳 Modal Window Box</option>
+                            <option value="slide">🎯 Jump to Slide</option>
+                            <option value="link">🔗 External Web Link</option>
+                            <option value="reveal">👁️ Click to Reveal Target</option>
+                            <option value="hide">🙈 Click to Hide Target</option>
+                            <option value="toggle">🔄 Click to Toggle Target</option>
+                          </select>
+                        </div>
+
+                        {/* Interactive Targets Lists - Handles Text, Images, Shapes reciprocally */}
+                        {['reveal', 'hide', 'toggle'].includes(activeElement.interactivity?.type) && (
+                          <div class="space-y-1">
+                            <label class="block text-[10px] font-bold text-slate-500 dark:text-slate-400">Select Target Element on Slide</label>
+                            <select
+                              value={activeElement.interactivity.targetId || ''}
+                              onChange={(e) => handleActiveElementPropChange('interactivity', { ...activeElement.interactivity, targetId: e.target.value })}
+                              class="w-full text-xs p-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg font-semibold"
+                            >
+                              <option value="">-- Choose Target --</option>
+                              {activeSlide.elements
+                                .filter(el => el.id !== activeElement.id)
+                                .map((el, index) => {
+                                  return (
+                                    <option key={el.id} value={el.id}>{getElementDisplayName(el, index)}</option>
+                                  );
+                                })
+                              }
+                            </select>
+                          </div>
+                        )}
+
+                        {activeElement.interactivity?.type === 'tooltip' && (
+                          <div class="space-y-1">
+                            <label class="block text-[10px] font-bold text-slate-500 dark:text-slate-400">Tooltip Text</label>
+                            <textarea
+                              rows="2"
+                              value={activeElement.interactivity.value || ''}
+                              onChange={(e) => handleActiveElementPropChange('interactivity', { ...activeElement.interactivity, value: e.target.value })}
+                              placeholder="Enter message to appear on hover..."
+                              class="w-full text-xs p-2.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg outline-none font-medium text-slate-700 dark:text-slate-200 shadow-inner"
+                            />
+                          </div>
+                        )}
+
+                        {activeElement.interactivity?.type === 'window' && (
+                          <div class="space-y-1">
+                            <label class="block text-[10px] font-bold text-slate-500 dark:text-slate-400">Window Modal Body Content</label>
+                            <textarea
+                              rows="4"
+                              value={activeElement.interactivity.value || ''}
+                              onChange={(e) => handleActiveElementPropChange('interactivity', { ...activeElement.interactivity, value: e.target.value })}
+                              placeholder="Type markdown, rich text, or description..."
+                              class="w-full text-xs p-2.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg outline-none font-medium text-slate-700 dark:text-slate-200 shadow-inner"
+                            />
+                          </div>
+                        )}
+
+                        {activeElement.interactivity?.type === 'slide' && (
+                          <div class="space-y-1">
+                            <label class="block text-[10px] font-bold text-slate-500 dark:text-slate-400">Select Slide Destination</label>
+                            <select
+                              value={activeElement.interactivity.value || ''}
+                              onChange={(e) => handleActiveElementPropChange('interactivity', { ...activeElement.interactivity, value: e.target.value })}
+                              class="w-full text-xs p-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg font-semibold"
+                            >
+                              {slides.map((s, idx) => (
+                                <option key={s.id} value={s.id}>Slide {idx + 1}</option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+
+                        {activeElement.interactivity?.type === 'link' && (
+                          <div class="space-y-1">
+                            <label class="block text-[10px] font-bold text-slate-500 dark:text-slate-400">URL Link Redirection</label>
+                            <input
+                              type="text"
+                              value={activeElement.interactivity.value || ''}
+                              onChange={(e) => handleActiveElementPropChange('interactivity', { ...activeElement.interactivity, value: e.target.value })}
+                              placeholder="https://example.com"
+                              class="w-full text-xs p-2.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg outline-none font-semibold shadow-inner"
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Presentation Draggable & Custom Rule Settings Panel */}
+                      <div class="bg-emerald-500/10 border border-emerald-500/25 p-3.5 rounded-xl space-y-3">
+                        <div class="flex items-center space-x-2">
+                          <span class="text-base">🎯</span>
+                          <h4 class="text-[11px] font-extrabold uppercase tracking-widest text-emerald-600 dark:text-emerald-400">Drag & Drop Game Rules</h4>
+                        </div>
+                        
+                        <div class="flex items-center justify-between">
+                          <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Draggable Element</label>
+                          <input 
+                            type="checkbox"
+                            checked={activeElement.isDraggable || false}
+                            onChange={(e) => handleActiveElementPropChange('isDraggable', e.target.checked)}
+                            class="w-4 h-4 rounded text-emerald-500 focus:ring-emerald-500 bg-white border-slate-200"
+                          />
+                        </div>
+
+                        {activeElement.isDraggable && (
+                          <div class="space-y-3 pt-2 border-t border-emerald-500/20">
+                            <div>
+                              <label class="block text-[10px] font-bold text-slate-500 mb-1">Target Drop Zone Element</label>
+                              <select 
+                                value={activeElement.dragRules?.targetId || ''}
+                                onChange={(e) => handleActiveElementPropChange('dragRules', { ...activeElement.dragRules, targetId: e.target.value })}
+                                class="w-full text-xs p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md font-semibold"
+                              >
+                                <option value="">-- Choose Drop Target Element --</option>
+                                {activeSlide.elements
+                                  .filter(el => el.id !== activeElement.id)
+                                  .map((el, index) => {
+                                    return <option key={el.id} value={el.id}>{getElementDisplayName(el, index)}</option>;
+                                  })
+                                }
+                              </select>
+                            </div>
+
+                            <div>
+                              <label class="block text-[10px] font-bold text-slate-500 mb-1">Action on Correct Drop</label>
+                              <select 
+                                value={activeElement.dragRules?.onDropAction || 'none'}
+                                onChange={(e) => handleActiveElementPropChange('dragRules', { ...activeElement.dragRules, onDropAction: e.target.value })}
+                                class="w-full text-xs p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md font-semibold"
+                              >
+                                <option value="none">None</option>
+                                <option value="reveal-element">👁️ Reveal Hidden Target</option>
+                                <option value="hide-element">🙈 Hide Target Element</option>
+                              </select>
+                            </div>
+
+                            {['reveal-element', 'hide-element'].includes(activeElement.dragRules?.onDropAction) && (
+                              <div>
+                                <label class="block text-[10px] font-bold text-slate-500 mb-1">Select Element to Reveal/Hide</label>
+                                <select 
+                                  value={activeElement.dragRules?.actionTargetId || ''}
+                                  onChange={(e) => handleActiveElementPropChange('dragRules', { ...activeElement.dragRules, actionTargetId: e.target.value })}
+                                  class="w-full text-xs p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md font-semibold"
+                                >
+                                  <option value="">-- Choose Element --</option>
+                                  {activeSlide.elements
+                                    .filter(el => el.id !== activeElement.id)
+                                    .map((el, index) => {
+                                      return <option key={el.id} value={el.id}>{getElementDisplayName(el, index)}</option>;
+                                    })
+                                  }
+                                </select>
+                              </div>
+                            )}
+
+                            <div>
+                              <label class="block text-[10px] font-bold text-slate-500 mb-1">Success Alert Banner Text</label>
+                              <input 
+                                type="text"
+                                placeholder="E.g., Correct Drop! +10 Points!"
+                                value={activeElement.dragRules?.successMessage || ''}
+                                onChange={(e) => handleActiveElementPropChange('dragRules', { ...activeElement.dragRules, successMessage: e.target.value })}
+                                class="w-full text-xs p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Visible Settings Toggle Trigger */}
+                      <div class="bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-3.5 rounded-xl space-y-3">
+                        <h4 class="text-[11px] font-extrabold uppercase tracking-widest text-slate-400">Presentation Triggers</h4>
+                        
+                        <div class="flex items-center justify-between">
+                          <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Start Hidden (Waiting Reveal)</label>
+                          <input 
+                            type="checkbox"
+                            checked={activeElement.startHidden || false}
+                            onChange={(e) => handleActiveElementPropChange('startHidden', e.target.checked)}
+                            class="w-4 h-4 rounded text-brand-500 focus:ring-brand-500 bg-white border-slate-200"
+                          />
+                        </div>
+                      </div>
+
+                      <div class="space-y-3">
+                        <h4 class="text-[11px] font-extrabold uppercase tracking-widest text-slate-400">Micro Animation</h4>
+                        <div class="grid grid-cols-2 gap-2">
+                          <label class="block text-[10px] font-bold text-slate-500">Effect</label>
+                          <select 
+                            value={activeElement.animation || 'none'}
+                            onChange={(e) => handleActiveElementPropChange('animation', e.target.value)}
+                            class="w-full text-xs p-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md font-semibold focus:ring-1 focus:ring-brand-500"
+                          >
+                            <option value="none">None</option>
+                            <option value="fade">Fade In</option>
+                            <option value="slide-up">Slide Up</option>
+                            <option value="slide-down">Slide Down</option>
+                            <option value="slide-left">Slide Left</option>
+                            <option value="zoom">Scale Zoom</option>
+                          </select>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2 mt-2">
+                          <div>
+                            <label class="block text-[10px] font-bold text-slate-500 mb-1">Delay (s)</label>
+                            <input 
+                              type="number" 
+                              step="0.1"
+                              min="0"
+                              value={activeElement.animationDelay || 0}
+                              onChange={(e) => handleActiveElementPropChange('animationDelay', parseFloat(e.target.value) || 0)}
+                              class="w-full text-xs p-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md font-semibold"
+                            />
+                          </div>
+                          <div>
+                            <label class="block text-[10px] font-bold text-slate-500 mb-1">Duration (s)</label>
+                            <input 
+                              type="number" 
+                              step="0.1"
+                              min="0.1"
+                              value={activeElement.animationDuration || 1.0}
+                              onChange={(e) => handleActiveElementPropChange('animationDuration', parseFloat(e.target.value) || 1.0)}
+                              class="w-full text-xs p-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md font-semibold"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Text Properties Panel */}
+                      {activeElement.type === 'text' && (
+                        <div class="space-y-4">
+                          <div class="space-y-1.5">
+                            <h4 class="text-[11px] font-extrabold uppercase tracking-widest text-slate-400">Edit Text Content</h4>
+                            <textarea
+                              rows="3"
+                              value={activeElement.content}
+                              onChange={(e) => handleActiveElementPropChange('content', e.target.value)}
+                              placeholder="Type slide text here..."
+                              class="w-full text-xs p-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg font-medium outline-none focus:ring-1 focus:ring-brand-500"
+                            />
+                          </div>
+
+                          <h4 class="text-[11px] font-extrabold uppercase tracking-widest text-slate-400 pt-2 border-t border-slate-150 dark:border-slate-800">Typography Details</h4>
+                          
+                          {/* Font Weight Toggles: Regular vs Bold Features */}
+                          <div class="space-y-1.5">
+                            <label class="text-[10px] font-bold text-slate-500 block">Style & Weight</label>
+                            <div class="flex space-x-2">
+                              <button
+                                onClick={() => handleActiveElementPropChange('fontWeight', '400')}
+                                class={`flex-1 py-2 text-xs font-normal border rounded-lg transition ${activeElement.fontWeight === '400' || !activeElement.fontWeight ? 'bg-brand-500 text-white border-brand-500' : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'}`}
+                              >
+                                Regular
+                              </button>
+                              <button
+                                onClick={() => handleActiveElementPropChange('fontWeight', '700')}
+                                class={`flex-1 py-2 text-xs font-bold border rounded-lg transition ${activeElement.fontWeight === '700' ? 'bg-brand-500 text-white border-brand-500' : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'}`}
+                              >
+                                Bold
+                              </button>
+                            </div>
+                          </div>
+
+                          <div class="space-y-1.5">
+                            <label class="text-[10px] font-bold text-slate-500 block">Font Family</label>
+                            <select 
+                              value={activeElement.fontFamily}
+                              onChange={(e) => handleActiveElementPropChange('fontFamily', e.target.value)}
+                              class="w-full text-xs p-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md font-semibold"
+                            >
+                              {GOOGLE_FONTS.map(f => <option key={f} value={f}>{f}</option>)}
+                              {uploadedFonts.map(f => <option key={f.name} value={f.name}>{f.name} (Custom)</option>)}
+                            </select>
+                          </div>
+
+                          <div class="grid grid-cols-2 gap-2">
+                            <div>
+                              <label class="text-[10px] font-bold text-slate-500 block mb-1">Font Size</label>
+                              <input 
+                                type="number" 
+                                value={activeElement.fontSize}
+                                onChange={(e) => handleActiveElementPropChange('fontSize', parseInt(e.target.value) || 16)}
+                                class="w-full text-xs p-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md font-semibold"
+                              />
+                            </div>
+                            <div>
+                              <label class="text-[10px] font-bold text-slate-500 block mb-1">Text Color</label>
+                              <div class="flex items-center space-x-1.5">
+                                <input 
+                                  type="color" 
+                                  value={activeElement.color.startsWith('var(') ? '#318ec3' : activeElement.color}
+                                  onChange={(e) => handleActiveElementPropChange('color', e.target.value)}
+                                  class="w-8 h-8 rounded cursor-pointer border border-slate-200 dark:border-slate-700 p-0"
+                                />
+                                <input 
+                                  type="text" 
+                                  value={activeElement.color}
+                                  onChange={(e) => handleActiveElementPropChange('color', e.target.value)}
+                                  class="w-full text-xs p-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label class="text-[10px] font-bold text-slate-500 block mb-1.5">Alignment</label>
+                            <div class="flex bg-slate-100 dark:bg-slate-900 rounded-lg p-0.5 text-xs font-semibold">
+                              {['left', 'center', 'right'].map(align => (
+                                <button
+                                  key={align}
+                                  onClick={() => handleActiveElementPropChange('align', align)}
+                                  class={`flex-1 py-1.5 rounded-md capitalize transition ${activeElement.align === align ? 'bg-white dark:bg-slate-800 shadow' : 'text-slate-400'}`}
+                                >
+                                  {align}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div class="grid grid-cols-2 gap-2">
+                            <div>
+                              <label class="text-[10px] font-bold text-slate-500 block mb-1">Letter Spacing</label>
+                              <input 
+                                type="text" 
+                                placeholder="0.05em"
+                                value={activeElement.letterSpacing || ''}
+                                onChange={(e) => handleActiveElementPropChange('letterSpacing', e.target.value)}
+                                class="w-full text-xs p-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md font-semibold"
+                              />
+                            </div>
+                            <div>
+                              <label class="text-[10px] font-bold text-slate-500 block mb-1">Line Height</label>
+                              <input 
+                                type="number" 
+                                step="0.1"
+                                value={activeElement.lineHeight || 1.3}
+                                onChange={(e) => handleActiveElementPropChange('lineHeight', parseFloat(e.target.value) || 1.3)}
+                                class="w-full text-xs p-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md font-semibold"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label class="text-[10px] font-bold text-slate-500 block mb-1.5">Text Transform</label>
+                            <div class="flex bg-slate-100 dark:bg-slate-900 rounded-lg p-0.5 text-[10px] font-bold uppercase tracking-wider">
+                              {['none', 'uppercase', 'lowercase'].map(transform => (
+                                <button
+                                  key={transform}
+                                  onClick={() => handleActiveElementPropChange('textTransform', transform)}
+                                  class={`flex-1 py-1.5 rounded-md transition ${activeElement.textTransform === transform ? 'bg-white dark:bg-slate-800 shadow' : 'text-slate-400'}`}
+                                >
+                                  {transform === 'none' ? 'Abc' : transform}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Shape properties */}
+                      {activeElement.type === 'shape' && (
+                        <div class="space-y-4">
+                          <h4 class="text-[11px] font-extrabold uppercase tracking-widest text-slate-400">Shape Settings</h4>
+                          
+                          <div>
+                            <label class="text-[10px] font-bold text-slate-500 block mb-1">Fill Color</label>
+                            <div class="flex items-center space-x-1.5">
+                              <input 
+                                type="color" 
+                                value={activeElement.fillColor}
+                                onChange={(e) => handleActiveElementPropChange('fillColor', e.target.value)}
+                                class="w-8 h-8 rounded border border-slate-200 dark:border-slate-700 p-0 cursor-pointer"
+                              />
+                              <input 
+                                type="text" 
+                                value={activeElement.fillColor}
+                                onChange={(e) => handleActiveElementPropChange('fillColor', e.target.value)}
+                                class="w-full text-xs p-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
+                              />
+                            </div>
+                          </div>
+
+                          <div class="grid grid-cols-2 gap-2">
+                            <div>
+                              <label class="text-[10px] font-bold text-slate-500 block mb-1">Border Radius (px)</label>
+                              <input 
+                                type="number" 
+                                value={activeElement.borderRadius || 0}
+                                onChange={(e) => handleActiveElementPropChange('borderRadius', parseInt(e.target.value) || 0)}
+                                class="w-full text-xs p-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md font-semibold"
+                              />
+                            </div>
+                            <div>
+                              <label class="text-[10px] font-bold text-slate-500 block mb-1">Transparency (%)</label>
+                              <input 
+                                type="number" 
+                                min="0" max="100"
+                                value={activeElement.opacity || 100}
+                                onChange={(e) => handleActiveElementPropChange('opacity', parseInt(e.target.value) || 100)}
+                                class="w-full text-xs p-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md font-semibold"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Button properties */}
+                      {activeElement.type === 'button' && (
+                        <div class="space-y-4">
+                          <h4 class="text-[11px] font-extrabold uppercase tracking-widest text-slate-400">Button Customizer</h4>
+                          <div>
+                            <label class="text-[10px] font-bold text-slate-500 block mb-1">Label Text</label>
+                            <input 
+                              type="text" 
+                              value={activeElement.content}
+                              onChange={(e) => handleActiveElementPropChange('content', e.target.value)}
+                              class="w-full text-xs p-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md font-semibold"
+                            />
+                          </div>
+
+                          <div class="grid grid-cols-2 gap-2">
+                            <div>
+                              <label class="text-[10px] font-bold text-slate-500 block mb-1">Button Color</label>
+                              <input 
+                                type="color" 
+                                value={activeElement.fillColor}
+                                onChange={(e) => handleActiveElementPropChange('fillColor', e.target.value)}
+                                class="w-full h-8 rounded border p-0 cursor-pointer"
+                              />
+                            </div>
+                            <div>
+                              <label class="text-[10px] font-bold text-slate-500 block mb-1">Border Radius</label>
+                              <input 
+                                type="number" 
+                                value={activeElement.borderRadius || 8}
+                                onChange={(e) => handleActiveElementPropChange('borderRadius', parseInt(e.target.value) || 8)}
+                                class="w-full text-xs p-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                    </div>
+                  ) : (
+                    <div class="text-center py-10 space-y-3">
+                      <svg class="w-10 h-10 text-slate-300 dark:text-slate-700 mx-auto" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.042 21.672L13.684 16.6m0 0l-2.51 2.225.569-9.47 5.227 7.917-3.286-.672zM12 2.25V4.5m5.303.197l-1.591 1.591M21 12h-2.25m-.197 5.303l-1.591-1.591M12 21.75V19.5m-5.303-.197l1.591-1.591M3 12h2.25m-.197-5.303l1.591 1.591"/></svg>
+                      <h4 class="text-xs font-bold text-slate-500">No element selected</h4>
+                      <p class="text-[11px] text-slate-400">Click any text block, shape or image on the canvas to configure properties.</p>
+                    </div>
+                  )
+                )}
+
+                {/* Theme Global Manager Panel */}
+                {rightTab === 'theme' && (
+                  <div class="space-y-6">
+                    
+                    <div class="space-y-2">
+                      <h4 class="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">Global Settings</h4>
+                      <div class="space-y-1.5">
+                        <label class="text-[10px] font-bold text-slate-500 block">Slide Transition effect</label>
+                        <select 
+                          value={activeSlide.transition || 'fade'}
+                          onChange={(e) => {
+                            pushToHistory();
+                            setSlides(prev => prev.map(s => s.id === activeSlideId ? { ...s, transition: e.target.value } : s));
+                          }}
+                          class="w-full text-xs p-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md font-semibold"
+                        >
+                          <option value="none">None</option>
+                          <option value="fade">Fade Transition</option>
+                          <option value="slide">Slide Transition</option>
+                          <option value="zoom">Zoom transition</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div class="space-y-4">
+                      <h4 class="text-[11px] font-extrabold uppercase tracking-widest text-slate-400">Current Theme Swatches</h4>
+                      
+                      <div class="space-y-3">
+                        <div class="flex items-center justify-between text-xs font-semibold">
+                          <span class="text-slate-500">Primary Color</span>
+                          <input 
+                            type="color" 
+                            value={theme.primary} 
+                            onChange={(e) => handleThemeColorChange('primary', e.target.value)}
+                            class="w-8 h-8 rounded border p-0 cursor-pointer"
+                          />
+                        </div>
+                        <div class="flex items-center justify-between text-xs font-semibold">
+                          <span class="text-slate-500">Secondary Color</span>
+                          <input 
+                            type="color" 
+                            value={theme.secondary} 
+                            onChange={(e) => handleThemeColorChange('secondary', e.target.value)}
+                            class="w-8 h-8 rounded border p-0 cursor-pointer"
+                          />
+                        </div>
+                        <div class="flex items-center justify-between text-xs font-semibold">
+                          <span class="text-slate-500">Accent Color</span>
+                          <input 
+                            type="color" 
+                            value={theme.accent} 
+                            onChange={(e) => handleThemeColorChange('accent', e.target.value)}
+                            class="w-8 h-8 rounded border p-0 cursor-pointer"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Preset Swatches Palette Grid */}
+                      <div class="pt-3 border-t border-slate-100 dark:border-slate-800">
+                        <label class="text-[10px] font-bold text-slate-500 block mb-2">Preset Quick Swatches</label>
+                        <div class="grid grid-cols-4 gap-2">
+                          {BUILTIN_PALETTE.map((colorVal) => (
+                            <button 
+                              key={colorVal}
+                              onClick={() => {
+                                updateSlideBackground({ type: 'color', value: colorVal });
+                              }}
+                              class="aspect-square rounded-lg border border-slate-200 dark:border-slate-800 transition transform hover:scale-105"
+                              style={{ backgroundColor: colorVal }}
+                              title={`Set slide background to ${colorVal}`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Custom Upload Fonts */}
+                      <div class="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                        <h4 class="text-[11px] font-extrabold uppercase tracking-widest text-slate-400">Custom Typography Upload</h4>
+                        <label class="w-full py-3 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 border border-slate-200 dark:border-slate-800 rounded-xl cursor-pointer flex flex-col items-center justify-center text-center transition">
+                          <input type="file" accept=".ttf,.otf,.woff,.woff2" onChange={handleFontUpload} class="hidden" />
+                          <svg class="w-5 h-5 text-slate-400 mb-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 16.5V9.75m0 0l3 3m-3-3l-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z"/></svg>
+                          <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Upload Font file</span>
+                          <span class="text-[9px] text-slate-400">Supports .ttf, .otf, .woff</span>
+                        </label>
+
+                        {/* List uploaded fonts */}
+                        {uploadedFonts.length > 0 && (
+                          <div class="space-y-1">
+                            <span class="text-[9px] font-bold text-slate-400 block uppercase tracking-wider">Active Custom Fonts</span>
+                            {uploadedFonts.map(f => (
+                              <div key={f.name} class="p-2 bg-brand-50/50 dark:bg-slate-900 text-xs font-semibold rounded-md border border-brand-100/50 dark:border-slate-800 flex items-center justify-between">
+                                <span style={{ fontFamily: f.name }}>{f.name}</span>
+                                <span class="text-[9px] text-brand-500 bg-brand-50 dark:bg-brand-950/30 px-1.5 py-0.5 rounded uppercase font-bold">In Use</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Speaker Notes Tab */}
+                {rightTab === 'notes' && (
+                  <div class="space-y-4">
+                    <h4 class="text-[11px] font-extrabold uppercase tracking-widest text-slate-400">Speaker Presentation Notes</h4>
+                    <p class="text-[11px] text-slate-400">These comments are packed directly inside the presentation package structure and remain invisible on the core slide frame.</p>
+                    <textarea 
+                      value={activeSlide.notes || ""}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSlides(prev => prev.map(s => s.id === activeSlideId ? { ...s, notes: val } : s));
+                      }}
+                      placeholder="Add speaker notes for this slide here..."
+                      class="w-full h-64 text-xs p-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl font-medium focus:ring-1 focus:ring-brand-500 focus:border-brand-500 outline-none"
+                    />
+                  </div>
+                )}
+
+              </div>
+            </aside>
+
+          </div>
+        </div>
+      );
+    }
+
+    const container = document.getElementById('root');
+    const root = ReactDOM.createRoot(container);
+    root.render(<App />);
+  </script>
+</body>
+</html>
